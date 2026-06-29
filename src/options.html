@@ -24,7 +24,7 @@
 
           <label class="toggle">
             <input type="checkbox" id="fillNonEmpty" />
-            <span>Overwrite fields that already have a value</span>
+            <span>Overwrite form fields that already have text</span>
           </label>
 
           <dl class="meta">
@@ -33,7 +33,7 @@
               <dd>This device only</dd>
             </div>
             <div>
-              <dt>Sensitive fields</dt>
+              <dt>Sensitive answers</dt>
               <dd>Never auto-filled</dd>
             </div>
           </dl>
@@ -44,7 +44,7 @@
         <div class="actionbar">
           <div class="actionbar-inner">
             <button id="save" class="btn primary">Save changes</button>
-            <button id="addField" class="btn link">Add field</button>
+            <button id="addField" class="btn link">Add answer</button>
             <button id="reset" class="btn reset">Reset to defaults</button>
             <span id="status" class="status" role="status" aria-live="polite"></span>
           </div>
@@ -57,8 +57,8 @@
     <template id="fieldTpl">
       <section class="field">
         <header class="field-head">
-          <input class="f-label" placeholder="Field name" aria-label="Field name" />
-          <button class="remove" title="Remove field" aria-label="Remove field">✕</button>
+          <input class="f-label" placeholder="e.g. First name" aria-label="Answer name" />
+          <button class="remove" title="Remove answer" aria-label="Remove answer">✕</button>
         </header>
 
         <label class="cap">
@@ -67,7 +67,7 @@
         </label>
 
         <label class="cap">
-          Aliases <span class="cap-hint">labels a form might use, comma-separated</span>
+          Aliases <span class="cap-hint">other labels forms use for this answer, comma-separated</span>
           <textarea class="f-aliases" rows="2" placeholder="e.g. first name, given name, fname"></textarea>
         </label>
 

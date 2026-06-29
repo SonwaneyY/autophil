@@ -55,7 +55,7 @@ $("#save").addEventListener("click", async () => {
   const profile = collect();
   const labelled = profile.fields.filter((f) => f.label);
   if (labelled.length !== profile.fields.length) {
-    flash("Give every field a name before saving.");
+    flash("Give every answer a name before saving.");
     return;
   }
   await saveProfile(profile);
@@ -63,10 +63,10 @@ $("#save").addEventListener("click", async () => {
 });
 
 $("#reset").addEventListener("click", async () => {
-  if (!confirm("Reset to the default fields? This erases your saved answers.")) return;
+  if (!confirm("Reset to the default answers? This erases everything you’ve saved.")) return;
   const profile = await resetProfile();
   render(profile);
-  flash("Default fields restored.");
+  flash("Default answers restored.");
 });
 
 (async () => render(await loadProfile()))();
