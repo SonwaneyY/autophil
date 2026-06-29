@@ -11,25 +11,32 @@
       <aside class="sidebar">
         <div class="sidebar-inner">
           <div class="brand">
-            <img src="icons/icon-48.png" alt="" width="28" height="28" />
+            <img src="icons/icon-48.png" alt="" width="22" height="22" />
             <span>QuickFill</span>
           </div>
 
-          <h1>Your answers</h1>
+          <h1>Your answers.</h1>
           <p class="intro">
-            Set each answer once. <strong>Aliases</strong> are the different labels a form
-            might use for the same answer: “Name”, “Given name”, and “First” all map to First
-            name. Add as many as you run into.
-          </p>
-          <p class="intro">
-            Everything is stored locally on this device. Fields you mark sensitive are never
-            auto-filled.
+            Set each answer once. <em>Aliases</em> are the labels a form might use for the same
+            answer: “Name”, “Given name”, and “First” all map to First name. Add as many as you
+            run into.
           </p>
 
           <label class="toggle">
             <input type="checkbox" id="fillNonEmpty" />
             <span>Overwrite fields that already have a value</span>
           </label>
+
+          <dl class="meta">
+            <div>
+              <dt>Storage</dt>
+              <dd>This device only</dd>
+            </div>
+            <div>
+              <dt>Sensitive fields</dt>
+              <dd>Never auto-filled</dd>
+            </div>
+          </dl>
         </div>
       </aside>
 
@@ -37,8 +44,8 @@
         <div class="actionbar">
           <div class="actionbar-inner">
             <button id="save" class="btn primary">Save changes</button>
-            <button id="addField" class="btn ghost">+ Add field</button>
-            <button id="reset" class="btn danger">Reset to defaults</button>
+            <button id="addField" class="btn link">Add field</button>
+            <button id="reset" class="btn reset">Reset to defaults</button>
             <span id="status" class="status" role="status" aria-live="polite"></span>
           </div>
         </div>
@@ -65,7 +72,7 @@
         </label>
 
         <label class="sens">
-          <input type="checkbox" class="f-sensitive" /> Sensitive (never auto-filled)
+          <input type="checkbox" class="f-sensitive" /> Sensitive, never auto-filled
         </label>
       </section>
     </template>
