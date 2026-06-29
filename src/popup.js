@@ -44,7 +44,7 @@ $("#fill").addEventListener("click", async () => {
 
   const hasValues = profile.fields.some((f) => f.value);
   if (!hasValues) {
-    setStatus("No answers saved yet. Open Edit answers to add them.");
+    setStatus("No answers saved yet. Open Manage to add them.");
     return;
   }
 
