@@ -55,18 +55,18 @@ $("#save").addEventListener("click", async () => {
   const profile = collect();
   const labelled = profile.fields.filter((f) => f.label);
   if (labelled.length !== profile.fields.length) {
-    flash("Every field needs a name.");
+    flash("Give every field a name before saving.");
     return;
   }
   await saveProfile(profile);
-  flash("Saved.");
+  flash("Answers saved.");
 });
 
 $("#reset").addEventListener("click", async () => {
-  if (!confirm("Reset all fields and values to defaults? This clears your answers.")) return;
+  if (!confirm("Reset to the default fields? This erases your saved answers.")) return;
   const profile = await resetProfile();
   render(profile);
-  flash("Reset to defaults.");
+  flash("Default fields restored.");
 });
 
 (async () => render(await loadProfile()))();

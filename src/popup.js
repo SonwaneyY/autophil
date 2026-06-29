@@ -31,20 +31,20 @@ function renderResults(filled, skipped) {
     list.appendChild(li);
   }
   if (!filled.length) {
-    setStatus(`No matching fields found${skipped ? ` (${skipped} skipped)` : ""}.`);
+    setStatus("No fields on this page matched your answers.");
   } else {
-    setStatus(`Filled ${filled.length} field${filled.length === 1 ? "" : "s"}${skipped ? `, ${skipped} skipped` : ""}.`);
+    setStatus(`Filled ${filled.length} field${filled.length === 1 ? "" : "s"}${skipped ? `. ${skipped} left for you` : ""}.`);
   }
 }
 
 $("#fill").addEventListener("click", async () => {
   const tab = await activeTab();
-  if (!tab?.id) return setStatus("No active tab.");
+  if (!tab?.id) return setStatus("Open a web page to fill first.");
   const profile = await loadProfile();
 
   const hasValues = profile.fields.some((f) => f.value);
   if (!hasValues) {
-    setStatus("No answers saved yet — open “Edit answers” first.");
+    setStatus("No answers saved yet. Open Edit answers to add them.");
     return;
   }
 
@@ -61,7 +61,7 @@ $("#fill").addEventListener("click", async () => {
     renderResults(filled, skipped);
     $("#undo").disabled = filled.length === 0;
   } catch (e) {
-    setStatus("Couldn’t fill this page: " + e.message);
+    setStatus("Couldn’t fill this page. Try reloading it, then fill again.");
   }
 });
 
@@ -75,11 +75,11 @@ $("#undo").addEventListener("click", async () => {
       func: restoreForms,
     });
     const restored = res.reduce((a, r) => a + (r.result?.restored || 0), 0);
-    setStatus(`Undid ${restored} field${restored === 1 ? "" : "s"}.`);
+    setStatus(`Cleared ${restored} filled field${restored === 1 ? "" : "s"}.`);
     $("#results").innerHTML = "";
     $("#undo").disabled = true;
   } catch (e) {
-    setStatus("Undo failed: " + e.message);
+    setStatus("Couldn’t undo. Reload the page to clear the fields.");
   }
 });
 
