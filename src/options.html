@@ -7,40 +7,65 @@
     <title>QuickFill — Answers</title>
   </head>
   <body>
-    <main>
-      <h1>Your answers</h1>
-      <p class="intro">
-        Set a value once. Add <strong>aliases</strong> — the different labels a form might use
-        for the same answer (e.g. “Name”, “Given name”, “First” all mean First name).
-        Stored locally on this device only. Sensitive fields are never auto-filled.
-      </p>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-inner">
+          <div class="brand">
+            <img src="icons/icon-48.png" alt="" width="28" height="28" />
+            <span>QuickFill</span>
+          </div>
 
-      <div id="fields"></div>
+          <h1>Your answers</h1>
+          <p class="intro">
+            Set each answer once. <strong>Aliases</strong> are the different labels a form
+            might use for the same answer: “Name”, “Given name”, and “First” all map to First
+            name. Add as many as you run into.
+          </p>
+          <p class="intro">
+            Everything is stored locally on this device. Fields you mark sensitive are never
+            auto-filled.
+          </p>
 
-      <button id="addField" class="ghost">+ Add a field</button>
+          <label class="toggle">
+            <input type="checkbox" id="fillNonEmpty" />
+            <span>Overwrite fields that already have a value</span>
+          </label>
+        </div>
+      </aside>
 
-      <label class="toggle">
-        <input type="checkbox" id="fillNonEmpty" />
-        Overwrite fields that already have a value
-      </label>
+      <section class="content">
+        <div class="actionbar">
+          <div class="actionbar-inner">
+            <button id="save" class="btn primary">Save changes</button>
+            <button id="addField" class="btn ghost">+ Add field</button>
+            <button id="reset" class="btn danger">Reset to defaults</button>
+            <span id="status" class="status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
 
-      <div class="bar">
-        <button id="save" class="primary">Save</button>
-        <button id="reset" class="danger">Reset to defaults</button>
-        <span id="status" class="status"></span>
-      </div>
-    </main>
+        <div id="fields"></div>
+      </section>
+    </div>
 
     <template id="fieldTpl">
       <section class="field">
-        <div class="row">
-          <input class="f-label" placeholder="Field name" />
-          <button class="remove" title="Remove field">✕</button>
-        </div>
-        <input class="f-value" placeholder="Your answer" />
-        <textarea class="f-aliases" rows="2" placeholder="aliases, comma-separated"></textarea>
+        <header class="field-head">
+          <input class="f-label" placeholder="Field name" aria-label="Field name" />
+          <button class="remove" title="Remove field" aria-label="Remove field">✕</button>
+        </header>
+
+        <label class="cap">
+          Answer
+          <input class="f-value" placeholder="Your answer" />
+        </label>
+
+        <label class="cap">
+          Aliases <span class="cap-hint">labels a form might use, comma-separated</span>
+          <textarea class="f-aliases" rows="2" placeholder="e.g. first name, given name, fname"></textarea>
+        </label>
+
         <label class="sens">
-          <input type="checkbox" class="f-sensitive" /> Sensitive — never auto-fill
+          <input type="checkbox" class="f-sensitive" /> Sensitive (never auto-filled)
         </label>
       </section>
     </template>
