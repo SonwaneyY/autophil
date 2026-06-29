@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="options.css" />
+    <title>QuickFill — Answers</title>
+  </head>
+  <body>
+    <main>
+      <h1>Your answers</h1>
+      <p class="intro">
+        Set a value once. Add <strong>aliases</strong> — the different labels a form might use
+        for the same answer (e.g. “Name”, “Given name”, “First” all mean First name).
+        Stored locally on this device only. Sensitive fields are never auto-filled.
+      </p>
+
+      <div id="fields"></div>
+
+      <button id="addField" class="ghost">+ Add a field</button>
+
+      <label class="toggle">
+        <input type="checkbox" id="fillNonEmpty" />
+        Overwrite fields that already have a value
+      </label>
+
+      <div class="bar">
+        <button id="save" class="primary">Save</button>
+        <button id="reset" class="danger">Reset to defaults</button>
+        <span id="status" class="status"></span>
+      </div>
+    </main>
+
+    <template id="fieldTpl">
+      <section class="field">
+        <div class="row">
+          <input class="f-label" placeholder="Field name" />
+          <button class="remove" title="Remove field">✕</button>
+        </div>
+        <input class="f-value" placeholder="Your answer" />
+        <textarea class="f-aliases" rows="2" placeholder="aliases, comma-separated"></textarea>
+        <label class="sens">
+          <input type="checkbox" class="f-sensitive" /> Sensitive — never auto-fill
+        </label>
+      </section>
+    </template>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

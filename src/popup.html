@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>QuickFill</title>
+  </head>
+  <body>
+    <header>
+      <h1>QuickFill</h1>
+      <button id="options" class="link" title="Edit your answers">Edit answers</button>
+    </header>
+
+    <div class="actions">
+      <button id="fill" class="primary">Fill this form</button>
+      <button id="undo" class="secondary" disabled>Undo</button>
+    </div>
+
+    <p id="status" class="status"></p>
+    <ul id="results" class="results"></ul>
+
+    <footer>Nothing is submitted automatically — review before you send.</footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

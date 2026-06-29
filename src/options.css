@@ -1,0 +1,92 @@
+:root {
+  --bg: #f9fafb;
+  --card: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --primary: #2563eb;
+  --danger: #dc2626;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 28px 20px;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+main { max-width: 640px; margin: 0 auto; }
+
+h1 { font-size: 20px; margin: 0 0 6px; }
+.intro { color: var(--muted); margin: 0 0 20px; }
+
+.field {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.field .row { display: flex; gap: 8px; align-items: center; }
+
+input,
+textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+  margin-bottom: 8px;
+  background: #fff;
+}
+
+.field .f-label { font-weight: 600; }
+.field textarea { resize: vertical; }
+
+.remove {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sens { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.sens input { width: auto; margin: 0; }
+
+.ghost {
+  border: 1px dashed var(--border);
+  background: none;
+  color: var(--primary);
+  padding: 10px;
+  width: 100%;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+
+.toggle { display: flex; align-items: center; gap: 8px; color: var(--muted); margin-bottom: 20px; }
+.toggle input { width: auto; margin: 0; }
+
+.bar { display: flex; align-items: center; gap: 12px; }
+
+button.primary,
+button.danger {
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border);
+}
+button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+button.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
+
+.status { color: var(--muted); }

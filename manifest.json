@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "QuickFill — Job Application Autofill",
+  "version": "0.1.0",
+  "description": "One-click autofill for job-application forms. Local-only, no auto-submit, you review before sending.",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "QuickFill — fill this form"
+  },
+  "options_page": "src/options.html"
+}
