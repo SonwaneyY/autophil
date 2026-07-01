@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AutoPhil — Job Application Autofill",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Fill repetitive job-application fields in one click. Your answers stay on your device, and nothing is submitted for you.",
   "permissions": ["storage", "activeTab", "scripting"],
   "icons": {
