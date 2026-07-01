@@ -12,7 +12,7 @@ export function fillForms(profile) {
 
   // ---- helpers (self-contained) ----
   const normalize = (s) =>
-    (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+    (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
   function wordMatch(hay, needle) {
     if (!hay || !needle) return false;
@@ -138,7 +138,12 @@ export function fillForms(profile) {
       continue;
     }
     const prev = { value: el.value, outline: el.style.outline, outlineOffset: el.style.outlineOffset };
-    const ok = isSelect ? fillSelect(el, match.field.value) : (setNativeValue(el, match.field.value), true);
+    let ok = true;
+    if (isSelect) {
+      ok = fillSelect(el, match.field.value);
+    } else {
+      setNativeValue(el, match.field.value);
+    }
     if (!ok) {
       skipped++;
       continue;
