@@ -96,8 +96,8 @@ Certify all three required statements:
 - ☑ I do not use or transfer user data to determine creditworthiness or for
   lending purposes.
 
-**Privacy policy URL:** `<<host PRIVACY.md and paste the public URL here>>`
-(e.g. GitHub Pages, or your website. See "Hosting the privacy policy" below.)
+**Privacy policy URL:** `https://github.com/SonwaneyY/autophil/blob/main/PRIVACY.md`
+(Live and public. Source repo: https://github.com/SonwaneyY/autophil)
 
 ---
 
@@ -117,12 +117,14 @@ Certify all three required statements:
 
 ---
 
-## Hosting the privacy policy
+## Hosting the privacy policy — DONE
 
-Chrome needs a public URL, not a file. Easiest options:
-- **GitHub Pages:** enable Pages on the repo; the policy is served at
-  `https://<user>.github.io/<repo>/PRIVACY` (or link the raw repo file).
-- Or paste the policy into a public gist / your own site.
+Published as a clean public snapshot (no STRATEGY.md, no docs/):
+https://github.com/SonwaneyY/autophil
+
+- Privacy policy: https://github.com/SonwaneyY/autophil/blob/main/PRIVACY.md
+- Raw (if a plain-text URL is ever needed):
+  https://raw.githubusercontent.com/SonwaneyY/autophil/main/PRIVACY.md
 
 ---
 
