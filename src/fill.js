@@ -137,7 +137,7 @@ export function fillForms(profile) {
       skipped++;
       continue;
     }
-    const prev = { value: el.value, outline: el.style.outline, outlineOffset: el.style.outlineOffset };
+    const prev = { value: el.value };
     let ok = true;
     if (isSelect) {
       ok = fillSelect(el, match.field.value);
@@ -148,8 +148,6 @@ export function fillForms(profile) {
       skipped++;
       continue;
     }
-    el.style.outline = "2px solid #16a34a";
-    el.style.outlineOffset = "1px";
     undo.push({ el, prev });
     filled.push({ key: match.field.key, label: match.field.label, value: match.field.value, score: match.score });
   }
@@ -176,8 +174,6 @@ export function restoreForms() {
   for (const { el, prev } of undo) {
     try {
       setNativeValue(el, prev.value);
-      el.style.outline = prev.outline || "";
-      el.style.outlineOffset = prev.outlineOffset || "";
       restored++;
     } catch (e) {
       /* element gone from DOM — skip */
