@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="options.css" />
+    <title>AutoPhil — Answers</title>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-inner">
+          <div class="brand">
+            <img src="icons/icon-48.png" alt="" width="22" height="22" />
+            <span>AutoPhil</span>
+          </div>
+
+          <h1>Saved answers</h1>
+          <p class="intro">
+            AutoPhil enters these into job-application forms when you click Fill, then leaves
+            the form for you to submit. <em>Aliases</em> are the other labels a form uses for the
+            same answer: “Name”, “Given name”, and “First” all map to First name.
+          </p>
+
+          <label class="toggle">
+            <input type="checkbox" id="fillNonEmpty" />
+            <span>Overwrite form fields that already have text</span>
+          </label>
+
+          <dl class="meta">
+            <div>
+              <dt>Storage</dt>
+              <dd>This device only</dd>
+            </div>
+            <div>
+              <dt>Sensitive answers</dt>
+              <dd>Never auto-filled</dd>
+            </div>
+          </dl>
+        </div>
+      </aside>
+
+      <section class="content">
+        <div class="actionbar">
+          <div class="actionbar-inner">
+            <button id="save" class="btn primary">Save changes</button>
+            <button id="addField" class="btn link">Add answer</button>
+            <button id="reset" class="btn reset">Reset to defaults</button>
+            <span id="status" class="status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div id="fields"></div>
+      </section>
+    </div>
+
+    <template id="fieldTpl">
+      <section class="field">
+        <header class="field-head">
+          <input class="f-label" placeholder="e.g. First name" aria-label="Answer name" />
+          <button class="remove" title="Remove answer" aria-label="Remove answer">✕</button>
+        </header>
+
+        <label class="cap">
+          Answer
+          <input class="f-value" placeholder="Your answer" />
+        </label>
+
+        <label class="cap">
+          Aliases <span class="cap-hint">other labels forms use for this answer, comma-separated</span>
+          <textarea class="f-aliases" rows="2" placeholder="e.g. first name, given name, fname"></textarea>
+        </label>
+
+        <label class="sens">
+          <input type="checkbox" class="f-sensitive" /> Sensitive, never auto-filled
+        </label>
+      </section>
+    </template>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
