@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "QuickFill — Job Application Autofill",
+  "name": "AutoPhil — Job Application Autofill",
   "version": "0.1.0",
   "description": "Fill repetitive job-application fields in one click. Your answers stay on your device, and nothing is submitted for you.",
   "permissions": ["storage", "activeTab", "scripting"],
@@ -12,7 +12,7 @@
   },
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "Fill this form with QuickFill",
+    "default_title": "Fill this form with AutoPhil",
     "default_icon": {
       "16": "src/icons/icon-16.png",
       "32": "src/icons/icon-32.png",

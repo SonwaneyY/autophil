@@ -1,4 +1,4 @@
-# QuickFill — Job Application Autofill
+# AutoPhil — Job Application Autofill
 
 A Manifest V3 Chrome extension that fills repetitive job-application fields
 (name, email, phone, location, LinkedIn, portfolio…) with one click.
@@ -39,7 +39,7 @@ Full name is derived from first + last when the full-name value is empty.
 1. Open `chrome://extensions`
 2. Enable **Developer mode** (top right)
 3. Click **Load unpacked** and select this folder
-4. Click the QuickFill icon → **Edit answers**, fill in your details, **Save**
+4. Click the AutoPhil icon → **Edit answers**, fill in your details, **Save**
 5. On any job form, click the icon → **Fill this form**. Review the highlighted fields, then submit.
 
 ## Scope (v1)

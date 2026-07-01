@@ -1,4 +1,4 @@
-# QuickFill — Product Strategy
+# AutoPhil — Product Strategy
 
 _Last updated: 2026-06-29_
 
@@ -29,7 +29,7 @@ of AI answers reaches power users first; the hosted tier is what delivers "every
 - **Simplify** (500k+ users, free) owns the mainstream autofill + AI answers. Do not compete
   head-on on coverage/polish.
 - **Teal** owns application tracking. **LazyApply** (auto-submit) is the cautionary tale.
-- Defensible ground for QuickFill = privacy/local-first + transparency + (for AI) convenience
+- Defensible ground for AutoPhil = privacy/local-first + transparency + (for AI) convenience
   and grounded, truthful answers.
 
 ## Key metrics
@@ -81,7 +81,7 @@ not traceable to it, never auto-insert generated prose.
 samples, saved snippets) in `chrome.storage.local`; content script gathers question + scraped
 company/role + context → direct HTTPS to the user's LLM provider → streamed draft in an inline
 panel at the field → user reviews/edits → React-safe insert → save edited answer as a reusable
-snippet. No QuickFill server in v1.
+snippet. No AutoPhil server in v1.
 
 **Next steps:** (1) cheap quality probe — generate ~10 answers from a real profile against real
 questions; does it clear the submit-with-light-edits + true bar? (2) `/ce-brainstorm` to lock
