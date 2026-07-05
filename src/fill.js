@@ -22,9 +22,13 @@ export function fillForms(profile) {
   }
 
   function labelTextFor(el) {
+    // Resolve labels within the element's own root (document OR a shadow root),
+    // so fields inside web-component shadow DOM still find their <label>.
+    const root = el.getRootNode();
+    const scope = root instanceof ShadowRoot || root instanceof Document ? root : document;
     let t = "";
     if (el.id) {
-      const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      const l = scope.querySelector('label[for="' + CSS.escape(el.id) + '"]');
       if (l) t = l.textContent;
     }
     if (!t) {
@@ -36,13 +40,27 @@ export function fillForms(profile) {
       if (ref) {
         t = ref
           .split(/\s+/)
-          .map((id) => document.getElementById(id))
+          .map((id) => scope.getElementById && scope.getElementById(id))
           .filter(Boolean)
           .map((n) => n.textContent)
           .join(" ");
       }
     }
     return t;
+  }
+
+  // Collect matching elements across the document AND any open shadow roots,
+  // so embedded form widgets that render into shadow DOM are covered too.
+  function deepQuery(selector) {
+    const out = [];
+    const walk = (root) => {
+      out.push(...root.querySelectorAll(selector));
+      root.querySelectorAll("*").forEach((node) => {
+        if (node.shadowRoot) walk(node.shadowRoot);
+      });
+    };
+    walk(document);
+    return out;
   }
 
   function setNativeValue(el, value) {
@@ -112,7 +130,7 @@ export function fillForms(profile) {
   }
 
   // ---- scan + fill ----
-  const candidates = [...document.querySelectorAll("input, textarea, select")].filter((el) => {
+  const candidates = deepQuery("input, textarea, select").filter((el) => {
     if (el.disabled || el.readOnly) return false;
     if (!el.getClientRects().length) return false; // not visible
     if (el.tagName.toLowerCase() === "input") {
