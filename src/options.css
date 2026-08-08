@@ -166,6 +166,48 @@ body {
   min-width: 0;
 }
 
+/* template bar: which answer set is being edited */
+.templatebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 720px;
+  padding: 22px 0 0;
+}
+.templatebar-cap {
+  color: var(--muted);
+  font-size: 13px;
+}
+#templateSelect {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-width: 160px;
+}
+#templateSelect:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.btn.tpl {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.btn.tpl:hover {
+  border-color: var(--ink);
+}
+.btn.tpl.danger:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .actionbar {
   position: sticky;
   top: 0;

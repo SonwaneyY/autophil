@@ -41,6 +41,15 @@
       </aside>
 
       <section class="content">
+        <div class="templatebar">
+          <label class="templatebar-cap" for="templateSelect">Template</label>
+          <select id="templateSelect" aria-label="Template being edited"></select>
+          <button id="tplAdd" class="btn tpl" title="Create a template from the defaults">New</button>
+          <button id="tplDuplicate" class="btn tpl" title="Copy this template">Duplicate</button>
+          <button id="tplRename" class="btn tpl" title="Rename this template">Rename</button>
+          <button id="tplDelete" class="btn tpl danger" title="Delete this template">Delete</button>
+        </div>
+
         <div class="actionbar">
           <div class="actionbar-inner">
             <button id="save" class="btn primary">Save changes</button>

@@ -228,27 +228,6 @@ export async function saveState(state) {
   await chrome.storage.local.set({ [STORAGE_KEY]: state });
 }
 
-// ---- v1 compatibility wrappers (deleted in U7 once popup/options use loadState) ----
-export async function loadProfile() {
-  const state = await loadState();
-  const t = activeTemplate(state);
-  return { fields: t.fields, fillNonEmpty: t.fillNonEmpty };
-}
-
-export async function saveProfile(profile) {
-  const state = await loadState();
-  const t = activeTemplate(state);
-  t.fields = profile.fields;
-  t.fillNonEmpty = !!profile.fillNonEmpty;
-  await saveState(state);
-}
-
-export async function resetProfile() {
-  const state = await loadState();
-  const t = await resetTemplate(state, activeTemplate(state).id);
-  return { fields: t.fields, fillNonEmpty: t.fillNonEmpty };
-}
-
 export async function resetTemplate(state, templateId) {
   const t = state.templates.find((t) => t.id === templateId);
   if (t) {
