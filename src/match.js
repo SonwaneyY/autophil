@@ -99,3 +99,70 @@ export function bestOption(savedValue, labels, equiv = EQUIVALENCES) {
   });
   return best;
 }
+
+// ---- fill-worthiness gate (KTD8) — popup-side scoring of scan descriptors ----
+// Mirrors the injected scoreField's weights so the gate predicts what the fill
+// pass will accept. Descriptors come from fillForms' scan-only mode.
+
+export const FIELD_ACCEPT = 40; // minimum field-match score (mirrors fill.js ACCEPT)
+
+export function wordMatch(hay, needle) {
+  if (!hay || !needle) return false;
+  if (hay === needle) return true;
+  const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?:^|\\b)" + esc + "(?:\\b|$)").test(hay);
+}
+
+// Best saved field for one descriptor: { field, score, via } | null.
+// `via` is the normalized text of the strongest matching signal ("autocomplete"
+// for token matches) — the gate uses it to spot generic-label hits.
+export function scoreFieldDescriptor(desc, fields) {
+  const acCount = {};
+  fields.forEach((f) => (f.autocomplete || []).forEach((t) => (acCount[t] = (acCount[t] || 0) + 1)));
+  const booleanOnly = desc.kind === "checkbox" && desc.lone;
+  const name = normalize(desc.name);
+  const id = normalize(desc.id);
+  const aria = normalize(desc.aria);
+  const ph = normalize(desc.placeholder);
+  const lbl = normalize(desc.label);
+  let best = null;
+  for (const f of fields) {
+    if (f.sensitive || !f.value) continue;
+    if (booleanOnly && f.kind !== "boolean") continue;
+    let s = 0;
+    let via = "";
+    if (desc.autocomplete && acCount[desc.autocomplete] === 1 && (f.autocomplete || []).includes(desc.autocomplete)) {
+      s = 100;
+      via = "autocomplete";
+    }
+    for (const a of f.aliases || []) {
+      const na = normalize(a);
+      if (lbl && wordMatch(lbl, na) && s < 85) { s = 85; via = lbl; }
+      if (aria && wordMatch(aria, na) && s < 75) { s = 75; via = aria; }
+      if (((name && wordMatch(name, na)) || (id && wordMatch(id, na))) && s < 60) { s = 60; via = name || id; }
+      if (ph && wordMatch(ph, na) && s < 40) { s = 40; via = ph; }
+    }
+    if (s > 0 && (!best || s > best.score)) best = { field: f, score: s, via };
+  }
+  return best;
+}
+
+const GENERIC_LABELS = new Set(["name", "search", "q", "your name"]);
+
+// KTD8: fill-worthy iff >= 2 accepted matches including one non-generic —
+// a lone "name"/"search" box (webmail, CRM, search bars) never triggers a write.
+export function evaluateGate(descriptors, fields, accept = FIELD_ACCEPT) {
+  let acceptedCount = 0;
+  let nonGeneric = 0;
+  for (const d of descriptors || []) {
+    const m = scoreFieldDescriptor(d, fields);
+    if (!m || m.score < accept) continue;
+    acceptedCount++;
+    const generic =
+      (m.field.key === "fullName" || m.field.key === "email") &&
+      m.via !== "autocomplete" &&
+      GENERIC_LABELS.has(m.via);
+    if (!generic) nonGeneric++;
+  }
+  return { fillWorthy: acceptedCount >= 2 && nonGeneric >= 1, acceptedCount, nonGeneric };
+}

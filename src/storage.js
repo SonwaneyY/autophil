@@ -205,6 +205,13 @@ export function setSiteMemory(state, siteKey, templateId) {
   state.lastTemplateId = templateId;
 }
 
+// Template pick per page (KTD5): site memory -> last-used -> first. Pure;
+// tolerates stale ids (falls through the chain).
+export function selectTemplate({ templates, siteMemory, lastTemplateId }, siteKey) {
+  const byId = (id) => templates.find((t) => t.id === id);
+  return (siteKey && byId((siteMemory || {})[siteKey])) || byId(lastTemplateId) || templates[0];
+}
+
 export function activeTemplate(state) {
   return state.templates.find((t) => t.id === state.lastTemplateId) || state.templates[0];
 }

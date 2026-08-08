@@ -324,6 +324,37 @@ export async function fillForms(profile, equiv, optionThreshold) {
     }
   }
 
+  // Scan-only mode (KTD8/U5 round 1): return serializable descriptors of every
+  // candidate control — no template choice, no writes. The popup aggregates
+  // descriptors across frames, evaluates the fill-worthiness gate, and picks
+  // ONE template for round 2; per-frame decisions could diverge otherwise.
+  if (profile && profile.__scanOnly) {
+    const desc = (el, kind, label, lone) => ({
+      kind,
+      lone: !!lone,
+      label: label || "",
+      aria: el.getAttribute("aria-label") || "",
+      name: el.getAttribute("name") || "",
+      id: el.id || "",
+      placeholder: el.getAttribute("placeholder") || "",
+      autocomplete: (el.getAttribute("autocomplete") || "").trim().toLowerCase(),
+      prefilled: el.tagName === "INPUT" || el.tagName === "TEXTAREA" ? !!el.value : false,
+    });
+    const descriptors = [
+      ...texts.map((el) => desc(el, "text", labelTextFor(el))),
+      ...selects.map((el) => desc(el, "select", labelTextFor(el))),
+      ...combos.map((el) => desc(el, "combobox", labelTextFor(el))),
+    ];
+    for (const byName of groupMap.values()) {
+      for (const { type, els } of byName.values()) {
+        descriptors.push(
+          desc(els[0], type, groupQuestionText(els), type === "checkbox" && els.length === 1)
+        );
+      }
+    }
+    return { descriptors, frame: location.href };
+  }
+
   const filled = [];
   let skipped = 0;
 
