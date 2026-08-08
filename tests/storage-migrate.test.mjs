@@ -1,0 +1,141 @@
+// U4: lossless v1 -> v2 migration, CRUD guards, site keys (run: node tests/storage-migrate.test.mjs)
+import assert from "node:assert/strict";
+import {
+  migrateState,
+  createTemplate,
+  deleteTemplate,
+  renameTemplate,
+  setSiteMemory,
+  siteKeyFor,
+  activeTemplate,
+} from "../src/storage.js";
+
+let failures = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log("ok   " + name);
+  } catch (e) {
+    failures++;
+    console.error("FAIL " + name + "\n     " + e.message);
+  }
+}
+
+const v1 = {
+  fields: [
+    {
+      key: "email",
+      label: "Email",
+      value: "ada@example.com",
+      autocomplete: ["email"],
+      aliases: ["email", "e-mail"],
+      sensitive: false,
+    },
+    { key: "ssn", label: "SSN", value: "123", autocomplete: [], aliases: ["ssn"], sensitive: true },
+  ],
+  fillNonEmpty: true,
+};
+
+check("v1 in, v2 out: Default template carries everything unchanged", () => {
+  const s = migrateState(v1);
+  assert.equal(s.version, 2);
+  assert.equal(s.templates.length, 1);
+  const t = s.templates[0];
+  assert.equal(t.name, "Default");
+  assert.deepEqual(t.fields, v1.fields);
+  assert.equal(t.fillNonEmpty, true);
+  assert.equal(s.lastTemplateId, t.id);
+  assert.deepEqual(s.siteMemory, {});
+});
+
+check("fresh install produces v2 with one Default template", () => {
+  const s = migrateState(undefined);
+  assert.equal(s.version, 2);
+  assert.equal(s.templates.length, 1);
+  assert.equal(s.templates[0].name, "Default");
+  assert.ok(s.templates[0].fields.some((f) => f.kind === "boolean"));
+});
+
+check("v2 input passes through untouched (idempotent)", () => {
+  const s1 = migrateState(v1);
+  const s2 = migrateState(s1);
+  assert.deepEqual(s2, s1);
+});
+
+check("siteMemory entries pointing at unknown templates are pruned on load", () => {
+  const s1 = migrateState(v1);
+  s1.siteMemory["https://example.com"] = "ghost-id";
+  s1.lastTemplateId = "ghost-id";
+  const s2 = migrateState(s1);
+  assert.deepEqual(s2.siteMemory, {});
+  assert.equal(s2.lastTemplateId, s2.templates[0].id);
+});
+
+check("delete-last-template is refused", () => {
+  const s = migrateState(v1);
+  assert.equal(deleteTemplate(s, s.templates[0].id), false);
+  assert.equal(s.templates.length, 1);
+});
+
+check("duplicate copies values and aliases; edits don't cross-bleed", () => {
+  const s = migrateState(v1);
+  const copy = createTemplate(s, "Engineering", s.templates[0].id);
+  assert.deepEqual(copy.fields, s.templates[0].fields);
+  copy.fields[0].value = "changed@example.com";
+  assert.equal(s.templates[0].fields[0].value, "ada@example.com");
+});
+
+check("delete prunes siteMemory and repoints lastTemplateId", () => {
+  const s = migrateState(v1);
+  const copy = createTemplate(s, "Engineering", s.templates[0].id);
+  setSiteMemory(s, "https://example.com", copy.id);
+  assert.equal(s.lastTemplateId, copy.id);
+  assert.equal(deleteTemplate(s, copy.id), true);
+  assert.deepEqual(s.siteMemory, {});
+  assert.equal(s.lastTemplateId, s.templates[0].id);
+});
+
+check("rename changes only the name", () => {
+  const s = migrateState(v1);
+  renameTemplate(s, s.templates[0].id, "Design");
+  assert.equal(s.templates[0].name, "Design");
+});
+
+check("activeTemplate follows lastTemplateId, falls back to first", () => {
+  const s = migrateState(v1);
+  const copy = createTemplate(s, "Two");
+  assert.equal(activeTemplate(s).id, copy.id);
+  s.lastTemplateId = "nope";
+  assert.equal(activeTemplate(s).id, s.templates[0].id);
+});
+
+check("site keys: plain origin for normal hosts", () => {
+  assert.equal(siteKeyFor("https://careers.example.com/apply?x=1"), "https://careers.example.com");
+});
+
+check("site keys: company slug on multi-tenant ATS hosts", () => {
+  assert.equal(
+    siteKeyFor("https://boards.greenhouse.io/companya/jobs/123"),
+    "https://boards.greenhouse.io/companya"
+  );
+  assert.equal(
+    siteKeyFor("https://jobs.lever.co/companyb/456"),
+    "https://jobs.lever.co/companyb"
+  );
+  assert.notEqual(
+    siteKeyFor("https://boards.greenhouse.io/companya/jobs/1"),
+    siteKeyFor("https://boards.greenhouse.io/companyb/jobs/1")
+  );
+});
+
+check("site keys: invalid url returns null, no throw", () => {
+  assert.equal(siteKeyFor("chrome://extensions"), "chrome://extensions");
+  assert.equal(siteKeyFor(""), null);
+  assert.equal(siteKeyFor(undefined), null);
+});
+
+if (failures) {
+  console.error(`\n${failures} failing`);
+  process.exit(1);
+}
+console.log("\nall storage-migrate tests passed");
