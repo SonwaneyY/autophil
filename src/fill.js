@@ -605,7 +605,10 @@ export async function fillForms(profile, equiv, optionThreshold) {
     }
   }
 
-  if (filled.length) store.results = filled;
+  if (filled.length) {
+    store.results = filled;
+    store.undone = false;
+  }
 
   return { filled, skipped, frame: location.href };
 }
@@ -645,6 +648,31 @@ export function restoreForms() {
       }
     }
   }
-  window.__quickfillUndo = { snapshots: new Map(), results: [] };
+  // `undone: true` tells the reopened popup the user deliberately cleared this
+  // page — it must not auto-fill again (KTD8 trust posture).
+  window.__quickfillUndo = { snapshots: new Map(), results: [], undone: true };
   return { restored };
+}
+
+// Injected read-only probe: the popup dies the instant the page is focused, so on
+// open it re-discovers whether a fill already ran this page load (U6) instead of
+// assuming it observed the run.
+export function getFillState() {
+  const store = window.__quickfillUndo;
+  if (!store || !(store.snapshots instanceof Map)) {
+    return { ran: false, undone: false, results: [], hasUndo: false };
+  }
+  let hasUndo = false;
+  for (const s of store.snapshots.values()) {
+    if (s.kind !== "combo") {
+      hasUndo = true;
+      break;
+    }
+  }
+  return {
+    ran: store.snapshots.size > 0 || (store.results || []).length > 0,
+    undone: !!store.undone,
+    results: store.results || [],
+    hasUndo,
+  };
 }

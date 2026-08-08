@@ -12,12 +12,17 @@
       <h1>AutoPhil</h1>
       <p class="tagline">One-click autofill for job applications.</p>
 
-      <div class="actions">
+      <label class="template-row" id="templateRow" hidden>
+        <span class="template-cap">Template</span>
+        <select id="templateSwitch" aria-label="Active template"></select>
+      </label>
+
+      <div class="actions" id="actions">
         <button id="fill" class="primary">Fill this form</button>
         <button id="undo" class="secondary" disabled>Undo</button>
       </div>
 
-      <p id="status" class="status"></p>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
       <ul id="results" class="results"></ul>
 
       <button id="options" class="link" title="Manage your answers">Manage answers</button>

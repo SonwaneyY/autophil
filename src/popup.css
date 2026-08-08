@@ -66,6 +66,37 @@ h1 {
   color: var(--muted);
 }
 
+/* active template + switcher (prominent per R10) */
+.template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 16px;
+}
+.template-cap {
+  color: var(--muted);
+  font-size: 12px;
+}
+#templateSwitch {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+#templateSwitch:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+#templateSwitch:disabled {
+  opacity: 0.4;
+}
+
 /* actions stack vertically, full width */
 .actions {
   display: flex;
@@ -166,6 +197,23 @@ button:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.results li.has-badge {
+  grid-template-columns: 8px 72px 1fr auto;
+}
+.no-undo {
+  color: var(--muted);
+  font-size: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* empty state: Manage becomes the call to action */
+.link.cta {
+  font-size: 13px;
+  font-weight: 600;
 }
 
 /* manage link, footer */
