@@ -1,5 +1,6 @@
 import { loadProfile } from "./storage.js";
 import { fillForms, restoreForms } from "./fill.js";
+import { EQUIVALENCES, THRESHOLD } from "./match.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -54,7 +55,7 @@ $("#fill").addEventListener("click", async () => {
       target: { tabId: tab.id, allFrames: true },
       world: "MAIN",
       func: fillForms,
-      args: [profile],
+      args: [profile, EQUIVALENCES, THRESHOLD],
     });
     const filled = res.flatMap((r) => r.result?.filled || []);
     const skipped = res.reduce((a, r) => a + (r.result?.skipped || 0), 0);

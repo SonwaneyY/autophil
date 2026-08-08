@@ -5,15 +5,92 @@
 //
 // Running in MAIN world (not the content-script isolated world) is what lets the native
 // value setter + dispatched events register with React/Vue controlled inputs (ideation #1).
+//
+// The option matcher lives in src/match.js; per KTD2 the injected function receives the
+// equivalence table + threshold as serialized args and carries an inline copy of the
+// scorer. tests/parity.test.mjs asserts the inline copy scores identically to the module
+// (fillForms called with { __export: true } returns its internals without touching the DOM).
 
-export function fillForms(profile) {
-  const TEXT_TYPES = ["text", "email", "tel", "url", "search", ""];
-  const ACCEPT = 40; // minimum match score to fill
-
-  // ---- helpers (self-contained) ----
+export async function fillForms(profile, equiv, optionThreshold) {
+  // ---- pure matcher (inline copy of src/match.js — keep in sync, parity-gated) ----
+  const STOPWORDS = new Set(["of", "the", "and", "s"]);
   const normalize = (s) =>
     (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const foldS = (t) =>
+    t.length > 3 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t;
 
+  function canonicalTokens(s) {
+    const tokens = normalize(s).split(" ").filter(Boolean);
+    const maxLen = 4;
+    const out = [];
+    let i = 0;
+    while (i < tokens.length) {
+      let matched = false;
+      for (let len = Math.min(maxLen, tokens.length - i); len >= 1; len--) {
+        const phrase = tokens.slice(i, i + len).join(" ");
+        if (equiv[phrase] !== undefined) {
+          out.push(equiv[phrase]);
+          i += len;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        if (!STOPWORDS.has(tokens[i])) out.push(foldS(tokens[i]));
+        i++;
+      }
+    }
+    return out;
+  }
+
+  function scoreOption(savedValue, optionLabel) {
+    const a = new Set(canonicalTokens(savedValue));
+    const b = new Set(canonicalTokens(optionLabel));
+    if (!a.size || !b.size) return 0;
+    let overlap = 0;
+    for (const t of a) if (b.has(t)) overlap++;
+    if (!overlap) return 0;
+    return Math.round(100 * (0.6 * (overlap / a.size) + 0.4 * (overlap / b.size)));
+  }
+
+  function bestOption(savedValue, labels) {
+    let best = null;
+    (labels || []).forEach((label, index) => {
+      const score = scoreOption(savedValue, label);
+      if (score > 0 && (!best || score > best.score)) best = { index, score };
+    });
+    return best;
+  }
+
+  // Comma-separated saved value vs checkbox-group labels: indexes to check.
+  function matchGroupParts(savedValue, labels) {
+    const parts = (savedValue || "").split(",").map((p) => p.trim()).filter(Boolean);
+    const picked = new Set();
+    labels.forEach((label, i) => {
+      if (parts.some((p) => scoreOption(p, label) >= optionThreshold)) picked.add(i);
+    });
+    return picked;
+  }
+
+  // "yes"/"no" (and synonyms via the equivalence table) -> true/false, else null.
+  function interpretBoolean(value) {
+    const t = canonicalTokens(value);
+    if (t.includes("yes")) return true;
+    if (t.includes("no")) return false;
+    return null;
+  }
+
+  // Node-test escape hatch: return the pure internals without touching the DOM.
+  if (profile && profile.__export) {
+    return { scoreOption, bestOption, canonicalTokens, matchGroupParts, interpretBoolean };
+  }
+
+  const TEXT_TYPES = ["text", "email", "tel", "url", "search", ""];
+  const ACCEPT = 40; // minimum field-match score to fill
+  const COMBO_OPTION_TIMEOUT = 2000; // ms to wait for a widget's options to render
+  const COMBO_FRAME_BUDGET = 10000; // ms total for all combobox work in this frame
+
+  // ---- DOM helpers (self-contained) ----
   function wordMatch(hay, needle) {
     if (!hay || !needle) return false;
     if (hay === needle) return true;
@@ -46,7 +123,60 @@ export function fillForms(profile) {
           .join(" ");
       }
     }
+    if (!t) t = el.getAttribute("aria-label") || "";
     return t;
+  }
+
+  // Question text for a radio/checkbox group: fieldset legend, shared
+  // aria-labelledby, ARIA group label, else nearest preceding label/heading.
+  function groupQuestionText(els) {
+    const first = els[0];
+    const root = first.getRootNode();
+    const scope = root instanceof ShadowRoot || root instanceof Document ? root : document;
+    const fs = first.closest("fieldset");
+    if (fs) {
+      const lg = fs.querySelector("legend");
+      if (lg && lg.textContent.trim()) return lg.textContent;
+    }
+    const ref = first.getAttribute("aria-labelledby");
+    if (ref && els.every((e) => e.getAttribute("aria-labelledby") === ref)) {
+      const t = ref
+        .split(/\s+/)
+        .map((id) => scope.getElementById && scope.getElementById(id))
+        .filter(Boolean)
+        .map((n) => n.textContent)
+        .join(" ");
+      if (t.trim()) return t;
+    }
+    const grp = first.closest('[role="radiogroup"], [role="group"]');
+    if (grp) {
+      const al = grp.getAttribute("aria-label");
+      if (al) return al;
+      const gref = grp.getAttribute("aria-labelledby");
+      if (gref) {
+        const t = gref
+          .split(/\s+/)
+          .map((id) => scope.getElementById && scope.getElementById(id))
+          .filter(Boolean)
+          .map((n) => n.textContent)
+          .join(" ");
+        if (t.trim()) return t;
+      }
+    }
+    // Walk up a few containers, scanning preceding siblings for a label-ish node.
+    let node = first.closest("div, section, td, li, ul, ol") || first.parentElement;
+    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+      let sib = node.previousElementSibling;
+      let hops = 0;
+      while (sib && hops < 3) {
+        if (/^(LABEL|LEGEND|H1|H2|H3|H4|H5|H6|P)$/.test(sib.tagName) && sib.textContent.trim()) {
+          return sib.textContent;
+        }
+        sib = sib.previousElementSibling;
+        hops++;
+      }
+    }
+    return "";
   }
 
   // Collect matching elements across the document AND any open shadow roots,
@@ -77,21 +207,32 @@ export function fillForms(profile) {
     el.dispatchEvent(new Event("blur", { bubbles: true }));
   }
 
-  function fillSelect(el, value) {
-    const v = normalize(value);
-    if (!v) return false;
-    const opts = [...el.options];
-    let opt =
-      opts.find((o) => normalize(o.textContent) === v || normalize(o.value) === v) ||
-      opts.find((o) => {
-        const ot = normalize(o.textContent);
-        return ot && (ot.includes(v) || v.includes(ot));
-      });
-    if (!opt) return false;
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-    setter.call(el, opt.value);
+  function setNativeChecked(el, checked) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set;
+    setter.call(el, checked);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
+  }
+
+  function fire(el, type, init) {
+    const Ev = type.startsWith("pointer")
+      ? PointerEvent
+      : type.startsWith("mouse") || type === "click"
+      ? MouseEvent
+      : Event;
+    el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, ...init }));
+  }
+
+  const visible = (el) => !!el.getClientRects().length;
+
+  // ---- typed undo store (KTD6): first-seen snapshot per element, page-session scoped ----
+  const legacy = window.__quickfillUndo;
+  const store =
+    legacy && legacy.snapshots instanceof Map
+      ? legacy
+      : (window.__quickfillUndo = { snapshots: new Map(), results: [] });
+  function snap(el, snapshot) {
+    if (!store.snapshots.has(el)) store.snapshots.set(el, snapshot);
   }
 
   // ---- build working field set (derive fullName from first+last when empty) ----
@@ -105,7 +246,8 @@ export function fillForms(profile) {
   const acCount = {};
   fields.forEach((f) => (f.autocomplete || []).forEach((t) => (acCount[t] = (acCount[t] || 0) + 1)));
 
-  function scoreField(el, labelText) {
+  function scoreField(el, labelText, opts) {
+    const booleanOnly = !!(opts && opts.booleanOnly);
     const ac = (el.getAttribute("autocomplete") || "").trim().toLowerCase();
     const name = normalize(el.getAttribute("name") || "");
     const id = normalize(el.id || "");
@@ -115,6 +257,7 @@ export function fillForms(profile) {
     let best = null;
     for (const f of fields) {
       if (f.sensitive || !f.value) continue;
+      if (booleanOnly && f.kind !== "boolean") continue;
       let s = 0;
       if (ac && acCount[ac] === 1 && (f.autocomplete || []).includes(ac)) s = 100;
       for (const a of f.aliases || []) {
@@ -129,24 +272,64 @@ export function fillForms(profile) {
     return best;
   }
 
-  // ---- scan + fill ----
-  const candidates = deepQuery("input, textarea, select").filter((el) => {
-    if (el.disabled || el.readOnly) return false;
-    if (!el.getClientRects().length) return false; // not visible
-    if (el.tagName.toLowerCase() === "input") {
-      const ty = (el.getAttribute("type") || "text").toLowerCase();
-      if (!TEXT_TYPES.includes(ty)) return false;
+  // ---- scan + classify ----
+  const raw = deepQuery('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"]');
+  const seen = new Set();
+  const texts = [];
+  const selects = [];
+  const combos = [];
+  const groupMap = new Map(); // root -> Map(name -> { type, els })
+
+  function isCombobox(el) {
+    if (el.tagName === "SELECT") return false;
+    if (el.getAttribute("role") === "combobox") return true;
+    if ((el.getAttribute("aria-haspopup") || "").toLowerCase() === "listbox") return true;
+    const ctrl = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    if (ctrl) {
+      const root = el.getRootNode();
+      const scope = root.getElementById ? root : document;
+      const target = scope.getElementById(ctrl.split(/\s+/)[0]);
+      if (target && target.getAttribute("role") === "listbox") return true;
     }
-    return true;
-  });
+    return false;
+  }
+
+  for (const el of raw) {
+    if (seen.has(el)) continue;
+    seen.add(el);
+    if (el.disabled || el.readOnly) continue;
+    if (el.getAttribute("aria-disabled") === "true") continue;
+    if (!visible(el)) continue;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "select") {
+      selects.push(el);
+    } else if (tag === "input") {
+      const ty = (el.getAttribute("type") || "text").toLowerCase();
+      if (ty === "radio" || ty === "checkbox") {
+        const root = el.getRootNode();
+        if (!groupMap.has(root)) groupMap.set(root, new Map());
+        const byName = groupMap.get(root);
+        const key = ty + ":" + (el.getAttribute("name") || "#" + byName.size + Math.random());
+        if (!byName.has(key)) byName.set(key, { type: ty, els: [] });
+        byName.get(key).els.push(el);
+      } else if (isCombobox(el)) {
+        combos.push(el);
+      } else if (TEXT_TYPES.includes(ty)) {
+        texts.push(el);
+      }
+    } else if (tag === "textarea") {
+      texts.push(el);
+    } else if (isCombobox(el)) {
+      combos.push(el);
+    }
+  }
 
   const filled = [];
   let skipped = 0;
-  const undo = [];
 
-  for (const el of candidates) {
-    const isSelect = el.tagName.toLowerCase() === "select";
-    if (!isSelect && el.value && !profile.fillNonEmpty) {
+  // ---- text-like inputs ----
+  for (const el of texts) {
+    if (el.value && !profile.fillNonEmpty) {
       skipped++;
       continue;
     }
@@ -155,22 +338,243 @@ export function fillForms(profile) {
       skipped++;
       continue;
     }
-    const prev = { value: el.value };
-    let ok = true;
-    if (isSelect) {
-      ok = fillSelect(el, match.field.value);
-    } else {
-      setNativeValue(el, match.field.value);
-    }
-    if (!ok) {
+    snap(el, { kind: "value", prev: el.value });
+    setNativeValue(el, match.field.value);
+    filled.push({
+      key: match.field.key,
+      label: match.field.label,
+      value: match.field.value,
+      score: match.score,
+      undoable: true,
+    });
+  }
+
+  // ---- native selects ----
+  for (const el of selects) {
+    const match = scoreField(el, labelTextFor(el));
+    if (!match || match.score < ACCEPT) {
       skipped++;
       continue;
     }
-    undo.push({ el, prev });
-    filled.push({ key: match.field.key, label: match.field.label, value: match.field.value, score: match.score });
+    const opts = [...el.options];
+    let bestI = -1;
+    let bestS = 0;
+    opts.forEach((o, i) => {
+      const s = Math.max(scoreOption(match.field.value, o.textContent), scoreOption(match.field.value, o.value));
+      if (s > bestS) {
+        bestS = s;
+        bestI = i;
+      }
+    });
+    if (bestI < 0 || bestS < optionThreshold) {
+      skipped++;
+      continue;
+    }
+    snap(el, { kind: "value", prev: el.value });
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+    setter.call(el, opts[bestI].value);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    filled.push({
+      key: match.field.key,
+      label: match.field.label,
+      value: match.field.value,
+      score: match.score,
+      undoable: true,
+    });
   }
 
-  window.__quickfillUndo = (window.__quickfillUndo || []).concat(undo);
+  // ---- radio / checkbox groups ----
+  for (const byName of groupMap.values()) {
+    for (const { type, els } of byName.values()) {
+      const lone = type === "checkbox" && els.length === 1;
+      const anyChecked = els.some((e) => e.checked);
+      if (anyChecked && !profile.fillNonEmpty) {
+        skipped++;
+        continue;
+      }
+      const question = groupQuestionText(els);
+      // Lone checkboxes may only be driven by boolean-kind fields (R3) — a fuzzy
+      // match against a free-text field must never toggle a consent-style box.
+      const match = scoreField(els[0], question, { booleanOnly: lone });
+      if (!match || match.score < ACCEPT || !question.trim()) {
+        skipped++;
+        continue;
+      }
+      const row = {
+        key: match.field.key,
+        label: match.field.label,
+        value: match.field.value,
+        score: match.score,
+        undoable: true,
+      };
+      if (type === "radio") {
+        const labels = els.map((e) => labelTextFor(e) || e.value || "");
+        const best = bestOption(match.field.value, labels);
+        if (!best || best.score < optionThreshold) {
+          skipped++;
+          continue;
+        }
+        els.forEach((e) => snap(e, { kind: "checked", prev: e.checked }));
+        const target = els[best.index];
+        if (!target.checked) target.click(); // click fires React-visible events
+        filled.push(row);
+      } else if (lone) {
+        const want = interpretBoolean(match.field.value);
+        if (want === null) {
+          skipped++;
+          continue;
+        }
+        const el = els[0];
+        if (el.checked === want) {
+          skipped++;
+          continue;
+        }
+        snap(el, { kind: "checked", prev: el.checked });
+        setNativeChecked(el, want);
+        filled.push(row);
+      } else {
+        const labels = els.map((e) => labelTextFor(e) || e.value || "");
+        const picked = matchGroupParts(match.field.value, labels);
+        if (!picked.size) {
+          skipped++;
+          continue;
+        }
+        els.forEach((e) => snap(e, { kind: "checked", prev: e.checked }));
+        picked.forEach((i) => {
+          if (!els[i].checked) setNativeChecked(els[i], true);
+        });
+        filled.push(row);
+      }
+    }
+  }
+
+  // ---- custom comboboxes (KTD3): serial within the frame, bounded budget ----
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function visibleOptions() {
+    return deepQuery('[role="option"]').filter(
+      (o) => visible(o) && o.getAttribute("aria-disabled") !== "true"
+    );
+  }
+
+  function waitForOptions() {
+    return new Promise((resolve) => {
+      const existing = visibleOptions();
+      if (existing.length) return resolve(existing);
+      let done = false;
+      const finish = (opts) => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(opts);
+      };
+      const observer = new MutationObserver(() => {
+        // Widgets portal their options to document.body (Workday-style), so the
+        // observer watches the whole body, not the widget subtree.
+        const opts = visibleOptions();
+        if (opts.length) finish(opts);
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      const timer = setTimeout(() => finish([]), COMBO_OPTION_TIMEOUT);
+    });
+  }
+
+  function openWidget(el) {
+    el.focus();
+    fire(el, "pointerdown");
+    fire(el, "mousedown");
+    fire(el, "pointerup");
+    fire(el, "mouseup");
+    fire(el, "click");
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true })
+    );
+  }
+
+  function closeWidget(el) {
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })
+    );
+    el.blur && el.blur();
+  }
+
+  function displayedText(el) {
+    const own = (el.value !== undefined && el.value) || "";
+    if (own) return own;
+    const host = el.closest('[class*="select"], [class*="combobox"], [class*="dropdown"]');
+    const src = host || el.parentElement || el;
+    return (src.textContent || "").trim();
+  }
+
+  async function fillCombobox(el, field) {
+    const prevText = displayedText(el);
+    openWidget(el);
+    const options = await waitForOptions();
+    if (!options.length) {
+      closeWidget(el);
+      return false;
+    }
+    const labels = options.map((o) => (o.textContent || "").trim());
+    const best = bestOption(field.value, labels);
+    if (!best || best.score < optionThreshold) {
+      closeWidget(el);
+      return false;
+    }
+    const target = options[best.index];
+    snap(el, { kind: "combo", prevText });
+    fire(target, "pointerdown");
+    fire(target, "mousedown");
+    fire(target, "pointerup");
+    fire(target, "mouseup");
+    fire(target, "click");
+    await wait(150);
+    // Verify commit: displayed value reflects the choice, aria marks it selected,
+    // or (weakest signal) the menu closed in response to the click.
+    const now = displayedText(el);
+    const committed =
+      (now && scoreOption(labels[best.index], now) >= optionThreshold) ||
+      target.getAttribute("aria-selected") === "true" ||
+      el.getAttribute("aria-expanded") === "false" ||
+      !visibleOptions().length;
+    if (!committed) {
+      closeWidget(el);
+      return false;
+    }
+    return true;
+  }
+
+  const comboStart = Date.now();
+  for (const el of combos) {
+    const match = scoreField(el, labelTextFor(el));
+    if (!match || match.score < ACCEPT) {
+      skipped++;
+      continue;
+    }
+    if (Date.now() - comboStart > COMBO_FRAME_BUDGET) {
+      skipped++;
+      continue;
+    }
+    let ok = false;
+    try {
+      ok = await fillCombobox(el, match.field);
+    } catch (e) {
+      ok = false;
+    }
+    if (ok) {
+      filled.push({
+        key: match.field.key,
+        label: match.field.label,
+        value: match.field.value,
+        score: match.score,
+        undoable: false, // custom widgets can't be reliably restored (KTD6)
+      });
+    } else {
+      skipped++;
+    }
+  }
+
+  if (filled.length) store.results = filled;
 
   return { filled, skipped, frame: location.href };
 }
@@ -187,16 +591,29 @@ export function restoreForms() {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
-  const undo = window.__quickfillUndo || [];
+  const setNativeChecked = (el, checked) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(el, checked);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const store = window.__quickfillUndo;
   let restored = 0;
-  for (const { el, prev } of undo) {
-    try {
-      setNativeValue(el, prev.value);
-      restored++;
-    } catch (e) {
-      /* element gone from DOM — skip */
+  if (store && store.snapshots instanceof Map) {
+    for (const [el, snapshot] of store.snapshots) {
+      try {
+        if (snapshot.kind === "value") {
+          setNativeValue(el, snapshot.prev);
+          restored++;
+        } else if (snapshot.kind === "checked") {
+          setNativeChecked(el, snapshot.prev);
+          restored++;
+        }
+        // kind "combo": non-undoable — leave as-is (row was marked in results)
+      } catch (e) {
+        /* element gone from DOM — skip */
+      }
     }
   }
-  window.__quickfillUndo = [];
+  window.__quickfillUndo = { snapshots: new Map(), results: [] };
   return { restored };
 }

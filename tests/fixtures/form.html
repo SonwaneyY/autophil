@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AutoPhil fill fixture</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  fieldset, .row { margin: 1rem 0; }
+  label { display: block; margin: 0.25rem 0; }
+  input[type=text], input[type=email], input[type=tel], select { width: 320px; padding: 4px 6px; }
+  .combo { width: 320px; padding: 4px 6px; border: 1px solid #888; border-radius: 4px; background: #fff; cursor: pointer; min-height: 1.5em; }
+  .combo:focus { outline: 2px solid #46f; }
+  .listbox { position: absolute; border: 1px solid #888; background: #fff; width: 320px; box-shadow: 0 2px 8px rgba(0,0,0,.2); z-index: 10; }
+  .listbox [role=option] { padding: 4px 8px; cursor: pointer; }
+  .listbox [role=option]:hover, .listbox [role=option][aria-selected=true] { background: #dde6ff; }
+  .hint { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Job application fixture</h1>
+<p class="hint">Smoke target for the fill engine. Suggested saved answers: First name Ada,
+Last name Lovelace, Email ada@example.com, Phone 5551234, Location "New York, NY, United States",
+Work authorization "Yes", Sponsorship "No", Relocation "Yes", Skills "JavaScript, Rust",
+Education "Bachelor's Degree", Country "United States", Referral source "Job board".</p>
+
+<form onsubmit="return false">
+  <div class="row">
+    <label for="fname">First name</label>
+    <input type="text" id="fname" name="first_name" autocomplete="given-name" />
+  </div>
+  <div class="row">
+    <label for="lname">Last name</label>
+    <input type="text" id="lname" name="last_name" autocomplete="family-name" />
+  </div>
+  <div class="row">
+    <label for="email">Email address</label>
+    <input type="email" id="email" name="email" autocomplete="email" />
+  </div>
+  <div class="row">
+    <label for="phone">Phone number</label>
+    <input type="tel" id="phone" name="phone" value="000-preexisting" />
+    <span class="hint">prefilled — must be skipped unless overwrite is on</span>
+  </div>
+  <div class="row">
+    <label for="ssn">Social security number</label>
+    <input type="text" id="ssn" name="ssn" />
+    <span class="hint">matches a sensitive field — must never fill</span>
+  </div>
+
+  <div class="row">
+    <label for="loc">Current location</label>
+    <select id="loc" name="location">
+      <option value="">Select…</option>
+      <option>Newark, NJ, US</option>
+      <option>New York, New York, US</option>
+      <option>York, United Kingdom</option>
+      <option>San Francisco, CA, US</option>
+    </select>
+  </div>
+
+  <fieldset>
+    <legend>Are you authorized to work in the United States?</legend>
+    <label><input type="radio" name="work_auth" value="1" /> Yes, I am authorized to work</label>
+    <label><input type="radio" name="work_auth" value="0" /> No, I am not authorized</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Highest level of education</legend>
+    <label><input type="radio" name="education" value="hs" /> High school diploma</label>
+    <label><input type="radio" name="education" value="as" /> Associate degree</label>
+    <label><input type="radio" name="education" value="bs" /> Bachelors degree or equivalent</label>
+    <label><input type="radio" name="education" value="ms" /> Masters degree</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Unlabeled preference group (no saved answer)</legend>
+    <label><input type="radio" name="tshirt" value="s" /> Small</label>
+    <label><input type="radio" name="tshirt" value="m" /> Medium</label>
+    <span class="hint">no matching saved field — must stay untouched</span>
+  </fieldset>
+
+  <div class="row">
+    <label><input type="checkbox" id="relocate" name="relocate" /> Are you willing to relocate?</label>
+    <span class="hint">boolean-kind field "Yes" checks it</span>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="sponsor" name="sponsorship" /> Will you require visa sponsorship?</label>
+    <span class="hint">boolean-kind field "No" leaves it unchecked</span>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="consent" name="consent" /> I agree to the privacy policy</label>
+    <span class="hint">no boolean field matches — must never auto-check</span>
+  </div>
+
+  <fieldset>
+    <legend>Which skills apply to you?</legend>
+    <label><input type="checkbox" name="skills" value="js" /> JavaScript</label>
+    <label><input type="checkbox" name="skills" value="py" /> Python</label>
+    <label><input type="checkbox" name="skills" value="rs" /> Rust</label>
+    <label><input type="checkbox" name="skills" value="go" /> Go</label>
+  </fieldset>
+
+  <div class="row">
+    <label id="countryLabel">Country of residence</label>
+    <div class="combo" id="country" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+         aria-labelledby="countryLabel" tabindex="0" data-options='["United Kingdom","United States","Canada","Germany"]'></div>
+  </div>
+
+  <div class="row">
+    <label id="refLabel">How did you hear about us?</label>
+    <div class="combo" id="referral" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+         aria-labelledby="refLabel" tabindex="0" data-options='["Job board posting","Employee referral","Social media","Other"]'></div>
+  </div>
+
+  <div class="row">
+    <label id="brokenLabel">Notice period</label>
+    <div class="combo" id="broken" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+         aria-labelledby="brokenLabel" tabindex="0" data-broken="true"></div>
+    <span class="hint">options never render — driver must time out (~2s) and skip</span>
+  </div>
+
+  <button type="submit">Submit (inert)</button>
+</form>
+
+<script>
+// Minimal react-select-style combobox: options portal to document.body and
+// render ~100ms after open, mirroring async option loading in real widgets.
+document.querySelectorAll('.combo').forEach((combo) => {
+  let listbox = null;
+
+  function close() {
+    if (listbox) { listbox.remove(); listbox = null; }
+    combo.setAttribute('aria-expanded', 'false');
+  }
+
+  function open() {
+    if (combo.dataset.broken) { combo.setAttribute('aria-expanded', 'true'); return; }
+    if (listbox) return;
+    combo.setAttribute('aria-expanded', 'true');
+    setTimeout(() => {
+      if (combo.getAttribute('aria-expanded') !== 'true') return;
+      listbox = document.createElement('div');
+      listbox.className = 'listbox';
+      listbox.setAttribute('role', 'listbox');
+      const r = combo.getBoundingClientRect();
+      listbox.style.left = (r.left + scrollX) + 'px';
+      listbox.style.top = (r.bottom + scrollY) + 'px';
+      JSON.parse(combo.dataset.options).forEach((text) => {
+        const opt = document.createElement('div');
+        opt.setAttribute('role', 'option');
+        opt.textContent = text;
+        opt.addEventListener('click', () => {
+          combo.textContent = text;
+          opt.setAttribute('aria-selected', 'true');
+          close();
+        });
+        listbox.appendChild(opt);
+      });
+      document.body.appendChild(listbox); // portal, like Workday/react-select
+    }, 100);
+  }
+
+  combo.addEventListener('click', () => (listbox ? close() : open()));
+  combo.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') open();
+    if (e.key === 'Escape') close();
+  });
+});
+</script>
+</body>
+</html>

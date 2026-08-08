@@ -36,6 +36,10 @@ check("word order is irrelevant", () => {
   assert.ok(scoreOption("United States of America", "America, United States") >= THRESHOLD);
 });
 
+check("possessive/plural s is folded", () => {
+  assert.ok(scoreOption("Bachelor's Degree", "Bachelors degree or equivalent") >= THRESHOLD);
+});
+
 check("negative: shared token alone stays below threshold", () => {
   assert.ok(scoreOption("New York", "York, United Kingdom") < THRESHOLD);
 });

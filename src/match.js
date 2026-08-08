@@ -43,10 +43,15 @@ export const EQUIVALENCES = {
   false: "no",
 };
 
-const STOPWORDS = new Set(["of", "the", "and"]);
+const STOPWORDS = new Set(["of", "the", "and", "s"]);
 
 export const normalize = (s) =>
   (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+// Fold trailing plural/possessive s ("bachelors" ~ "bachelor's" ~ "bachelor")
+// on tokens the equivalence table didn't already canonicalize.
+const foldS = (t) =>
+  t.length > 3 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t;
 
 // Normalize, collapse equivalence phrases (greedy, longest first), drop stopwords.
 export function canonicalTokens(s, equiv = EQUIVALENCES) {
@@ -66,7 +71,7 @@ export function canonicalTokens(s, equiv = EQUIVALENCES) {
       }
     }
     if (!matched) {
-      if (!STOPWORDS.has(tokens[i])) out.push(tokens[i]);
+      if (!STOPWORDS.has(tokens[i])) out.push(foldS(tokens[i]));
       i++;
     }
   }
