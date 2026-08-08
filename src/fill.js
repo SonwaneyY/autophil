@@ -163,9 +163,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
         if (t.trim()) return t;
       }
     }
-    // Walk up a few containers, scanning preceding siblings for a label-ish node.
+    // Walk up a few containers, scanning preceding siblings for a label-ish
+    // node. Never climb past the form (or body): a page-level paragraph is
+    // not this group's question, and matching it mis-fills unrelated groups.
     let node = first.closest("div, section, td, li, ul, ol") || first.parentElement;
     for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+      if (/^(FORM|BODY|HTML)$/.test(node.tagName)) break;
       let sib = node.previousElementSibling;
       let hops = 0;
       while (sib && hops < 3) {
@@ -347,9 +350,11 @@ export async function fillForms(profile, equiv, optionThreshold) {
     ];
     for (const byName of groupMap.values()) {
       for (const { type, els } of byName.values()) {
-        descriptors.push(
-          desc(els[0], type, groupQuestionText(els), type === "checkbox" && els.length === 1)
-        );
+        const lone = type === "checkbox" && els.length === 1;
+        const label = lone
+          ? labelTextFor(els[0]) || groupQuestionText(els)
+          : groupQuestionText(els);
+        descriptors.push(desc(els[0], type, label, lone));
       }
     }
     return { descriptors, frame: location.href };
@@ -423,7 +428,11 @@ export async function fillForms(profile, equiv, optionThreshold) {
         skipped++;
         continue;
       }
-      const question = groupQuestionText(els);
+      // A lone checkbox's own label IS its question ("Are you willing to
+      // relocate?"); group question text is only a fallback for it.
+      const question = lone
+        ? labelTextFor(els[0]) || groupQuestionText(els)
+        : groupQuestionText(els);
       // Lone checkboxes may only be driven by boolean-kind fields (R3) — a fuzzy
       // match against a free-text field must never toggle a consent-style box.
       const match = scoreField(els[0], question, { booleanOnly: lone });
@@ -488,10 +497,33 @@ export async function fillForms(profile, equiv, optionThreshold) {
     );
   }
 
-  function waitForOptions() {
+  // Options the widget explicitly links to via aria-controls / aria-owns.
+  function linkedOptions(el) {
+    const ids = ((el.getAttribute("aria-controls") || "") + " " + (el.getAttribute("aria-owns") || "")).trim();
+    if (!ids) return [];
+    const root = el.getRootNode();
+    const scope = root.getElementById ? root : document;
+    const out = [];
+    for (const id of ids.split(/\s+/)) {
+      const box = scope.getElementById(id) || document.getElementById(id);
+      if (box) out.push(...box.querySelectorAll('[role="option"]'));
+    }
+    return out.filter((o) => visible(o) && o.getAttribute("aria-disabled") !== "true");
+  }
+
+  // Only this widget's options: the linked listbox when the widget declares one,
+  // else options that appeared after opening — pre-existing options elsewhere on
+  // the page (another widget, docs chrome) must never be scored.
+  function waitForOptions(el, preexisting) {
+    const pick = () => {
+      const linked = linkedOptions(el);
+      if (linked.length) return linked;
+      const fresh = visibleOptions().filter((o) => !preexisting.has(o));
+      return fresh.length ? fresh : null;
+    };
     return new Promise((resolve) => {
-      const existing = visibleOptions();
-      if (existing.length) return resolve(existing);
+      const first = pick();
+      if (first) return resolve(first);
       let done = false;
       const finish = (opts) => {
         if (done) return;
@@ -503,8 +535,8 @@ export async function fillForms(profile, equiv, optionThreshold) {
       const observer = new MutationObserver(() => {
         // Widgets portal their options to document.body (Workday-style), so the
         // observer watches the whole body, not the widget subtree.
-        const opts = visibleOptions();
-        if (opts.length) finish(opts);
+        const opts = pick();
+        if (opts) finish(opts);
       });
       observer.observe(document.body, { childList: true, subtree: true, attributes: true });
       const timer = setTimeout(() => finish([]), COMBO_OPTION_TIMEOUT);
@@ -540,8 +572,9 @@ export async function fillForms(profile, equiv, optionThreshold) {
 
   async function fillCombobox(el, field) {
     const prevText = displayedText(el);
+    const preexisting = new Set(visibleOptions());
     openWidget(el);
-    const options = await waitForOptions();
+    const options = await waitForOptions(el, preexisting);
     if (!options.length) {
       closeWidget(el);
       return false;
