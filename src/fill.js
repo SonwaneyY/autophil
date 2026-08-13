@@ -308,7 +308,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
   }
 
   // ---- scan + classify ----
-  const raw = deepQuery('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"]');
+  const raw = deepQuery('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"], [role="radio"]');
   const seen = new Set();
   const texts = [];
   const selects = [];
@@ -316,6 +316,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
   const groupMap = new Map(); // root -> Map(name -> { type, els })
   const anonContainers = new Map(); // container el -> stable index for unnamed radios
   let anonSeq = 0; // unnamed checkboxes: independent singletons
+  const ariaRadioGroups = new Map(); // container el -> [role=radio] members (non-input widgets)
 
   function isCombobox(el) {
     if (el.tagName === "SELECT") return false;
@@ -373,6 +374,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
       texts.push(el);
     } else if (isCombobox(el)) {
       combos.push(el);
+    } else if (el.getAttribute("role") === "radio") {
+      // Custom single-choice widget (div/button role=radio) — grouped by its
+      // radiogroup container, driven by the ARIA radio driver below.
+      const container = el.closest('[role="radiogroup"]') || el.parentElement || el;
+      if (!ariaRadioGroups.has(container)) ariaRadioGroups.set(container, []);
+      ariaRadioGroups.get(container).push(el);
     }
   }
 
@@ -415,6 +422,11 @@ export async function fillForms(profile, equiv, optionThreshold) {
         dsc.prefilled = els.some((e) => e.checked);
         descriptors.push(dsc);
       }
+    }
+    for (const els of ariaRadioGroups.values()) {
+      const dsc = desc(els[0], "radio", groupQuestionText(els));
+      dsc.prefilled = els.some((e) => e.getAttribute("aria-checked") === "true");
+      descriptors.push(dsc);
     }
     return { descriptors, frame: location.href };
   }
@@ -766,6 +778,54 @@ export async function fillForms(profile, equiv, optionThreshold) {
     }
   }
 
+  // ---- ARIA radio groups (custom single-choice widgets, KTD3-adjacent) ----
+  // div/button[role=radio] members inside a radiogroup: score the group
+  // question, click the best-matching member, verify aria-checked committed.
+  // Undo re-clicks the previously-checked member; a group with no prior
+  // selection can't be reliably cleared, so its row is marked non-undoable.
+  for (const els of ariaRadioGroups.values()) {
+    const anyChecked = els.some((e) => e.getAttribute("aria-checked") === "true");
+    if (anyChecked && !profile.fillNonEmpty) {
+      skipped++;
+      continue;
+    }
+    const question = groupQuestionText(els);
+    const match = scoreField(els[0], question);
+    if (!match || match.score < ACCEPT || !question.trim()) {
+      skipped++;
+      continue;
+    }
+    const labels = els.map((e) => labelTextFor(e) || (e.textContent || "").trim());
+    const best = bestOption(match.field.value, labels);
+    if (!best || best.score < optionThreshold) {
+      skipped++;
+      continue;
+    }
+    const target = els[best.index];
+    const prev = els.find((e) => e.getAttribute("aria-checked") === "true") || null;
+    fire(target, "pointerdown");
+    fire(target, "mousedown");
+    fire(target, "pointerup");
+    fire(target, "mouseup");
+    fire(target, "click");
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })
+    );
+    await wait(80);
+    if (target.getAttribute("aria-checked") !== "true") {
+      skipped++;
+      continue;
+    }
+    if (prev) snap(els[0], { kind: "ariaradio", prev, target });
+    filled.push({
+      key: match.field.key,
+      label: match.field.label,
+      value: match.field.value,
+      score: match.score,
+      undoable: !!prev,
+    });
+  }
+
   // ---- typeahead recovery for reverted text writes (Lever-style geocoders) ----
   // A bare geocoder input (no ARIA) accepts our value-write, then rejects it
   // once its search finds nothing for the full string. Detect the reversion,
@@ -909,6 +969,12 @@ export function restoreForms() {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
+  const clickSeq = (el) => {
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      const Ev = t.startsWith("pointer") ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new Ev(t, { bubbles: true, cancelable: true }));
+    }
+  };
   const store = window.__quickfillUndo;
   let restored = 0;
   if (store && store.snapshots instanceof Map) {
@@ -919,6 +985,11 @@ export function restoreForms() {
           restored++;
         } else if (snapshot.kind === "checked") {
           setNativeChecked(el, snapshot.prev);
+          restored++;
+        } else if (snapshot.kind === "ariaradio" && snapshot.prev && snapshot.prev.isConnected) {
+          // Custom single-choice widget: re-click the member that was checked
+          // before the fill (snapshot only exists when there was one).
+          clickSeq(snapshot.prev);
           restored++;
         }
         // kind "combo": non-undoable — leave as-is (row was marked in results)

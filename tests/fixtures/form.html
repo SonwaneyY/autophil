@@ -138,6 +138,16 @@ Education "Bachelor's Degree", Country "United States", Referral source "Job boa
   </div>
 
   <div class="row">
+    <label id="arrangeLabel">Preferred work arrangement</label>
+    <div role="radiogroup" aria-labelledby="arrangeLabel" class="ariaradios">
+      <div role="radio" aria-checked="false" tabindex="0" class="combo">Remote</div>
+      <div role="radio" aria-checked="false" tabindex="0" class="combo">Hybrid</div>
+      <div role="radio" aria-checked="false" tabindex="0" class="combo">On-site</div>
+    </div>
+    <span class="hint">custom single-choice widget (div role=radio) — ARIA radio driver</span>
+  </div>
+
+  <div class="row">
     <label for="citygeo">City of residence</label>
     <input type="text" id="citygeo" name="city_of_residence" class="geocoder" autocomplete="off"
            data-cities='["New York, NY, USA","Newark, NJ, USA","Denver, CO, USA","San Francisco, CA, USA"]' />
@@ -238,6 +248,15 @@ document.querySelectorAll('.searchcombo').forEach((input) => {
     }, 120); // async query, like a real search backend
   });
   input.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+});
+
+// Custom ARIA radio group: div[role=radio] members, click toggles aria-checked
+// exclusively within the group (Workday-style card selector).
+document.querySelectorAll('[role="radiogroup"] [role="radio"]').forEach((radio) => {
+  radio.addEventListener('click', () => {
+    radio.closest('[role="radiogroup"]').querySelectorAll('[role="radio"]')
+      .forEach((r) => r.setAttribute('aria-checked', r === radio ? 'true' : 'false'));
+  });
 });
 
 // Lever-style geocoder: accepts typing, but any value not committed from a
