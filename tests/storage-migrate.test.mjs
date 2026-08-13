@@ -131,6 +131,10 @@ check("site keys: company slug on multi-tenant ATS hosts", () => {
     siteKeyFor("https://jobs.lever.co/companyb/456"),
     "https://jobs.lever.co/companyb"
   );
+  assert.equal(
+    siteKeyFor("https://jobs.ashbyhq.com/ambrook/4b5ec581/application"),
+    "https://jobs.ashbyhq.com/ambrook"
+  );
   assert.notEqual(
     siteKeyFor("https://boards.greenhouse.io/companya/jobs/1"),
     siteKeyFor("https://boards.greenhouse.io/companyb/jobs/1")

@@ -110,7 +110,7 @@ export const DEFAULT_FIELDS = [
 // Multi-tenant ATS hosts where one host serves many employers: the first path
 // segment (the company slug) joins the site key so a template choice on
 // company A never leaks to company B (KTD4).
-export const MULTI_TENANT_HOSTS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co"];
+export const MULTI_TENANT_HOSTS = ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"];
 
 function newId() {
   return globalThis.crypto?.randomUUID
