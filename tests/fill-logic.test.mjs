@@ -51,6 +51,15 @@ check("interpretBoolean maps yes/no synonyms via equivalence table", () => {
   assert.equal(inner.interpretBoolean(""), null);
 });
 
+check("queryTextFor takes the first comma-segment for search-driven widgets", () => {
+  assert.equal(inner.queryTextFor("New York, NY, United States"), "New York");
+  assert.equal(inner.queryTextFor("Eastern Time, US"), "Eastern Time");
+  assert.equal(inner.queryTextFor("No"), "No");
+  assert.equal(inner.queryTextFor("  Denver  "), "Denver");
+  assert.equal(inner.queryTextFor(""), "");
+  assert.equal(inner.queryTextFor(null), "");
+});
+
 if (failures) {
   console.error(`\n${failures} failing`);
   process.exit(1);

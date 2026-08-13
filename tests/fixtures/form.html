@@ -119,6 +119,32 @@ Education "Bachelor's Degree", Country "United States", Referral source "Job boa
     <span class="hint">options never render — driver must time out (~2s) and skip</span>
   </div>
 
+  <div class="row">
+    <label for="tzsearch">Preferred time zone</label>
+    <input type="text" id="tzsearch" class="searchcombo" role="combobox" aria-haspopup="listbox"
+           aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..."
+           data-options='["Eastern Time, US","Central Time, US","Mountain Time, US","Pacific Time, US"]' />
+    <span class="hint">search-driven: options render only after a typed query (Ashby-style)</span>
+  </div>
+
+  <div class="row">
+    <label>Preferred office location</label>
+    <div>
+      <input type="text" class="searchcombo" role="combobox" aria-haspopup="listbox"
+             aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..."
+             data-options='["New York, United States","New York City, New York, United States","London, United Kingdom","Remote"]' />
+    </div>
+    <span class="hint">no id/name/label wiring — question text is the preceding sibling (Ashby-style)</span>
+  </div>
+
+  <div class="row">
+    <label for="citygeo">City of residence</label>
+    <input type="text" id="citygeo" name="city_of_residence" class="geocoder" autocomplete="off"
+           data-cities='["New York, NY, USA","Newark, NJ, USA","Denver, CO, USA","San Francisco, CA, USA"]' />
+    <span class="hint">geocoder: plain value-write is rejected and cleared on blur; per-char typing
+    surfaces suggestions (Lever-style)</span>
+  </div>
+
   <button type="submit">Submit (inert)</button>
 </form>
 
@@ -164,6 +190,109 @@ document.querySelectorAll('.combo').forEach((combo) => {
   combo.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') open();
     if (e.key === 'Escape') close();
+  });
+});
+
+// Ashby-style searchable select: an input[role=combobox] whose listbox renders
+// only after a typed query — click/ArrowDown alone shows nothing.
+document.querySelectorAll('.searchcombo').forEach((input) => {
+  let listbox = null;
+  const all = JSON.parse(input.dataset.options);
+
+  function close() {
+    if (listbox) { listbox.remove(); listbox = null; }
+    input.setAttribute('aria-expanded', 'false');
+  }
+
+  function render(matches) {
+    close();
+    if (!matches.length) return;
+    input.setAttribute('aria-expanded', 'true');
+    listbox = document.createElement('div');
+    listbox.className = 'listbox';
+    listbox.setAttribute('role', 'listbox');
+    const r = input.getBoundingClientRect();
+    listbox.style.left = (r.left + scrollX) + 'px';
+    listbox.style.top = (r.bottom + scrollY) + 'px';
+    matches.forEach((text) => {
+      const opt = document.createElement('div');
+      opt.setAttribute('role', 'option');
+      opt.textContent = text;
+      opt.addEventListener('click', () => {
+        input.value = text;
+        opt.setAttribute('aria-selected', 'true');
+        close();
+      });
+      listbox.appendChild(opt);
+    });
+    document.body.appendChild(listbox);
+  }
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    if (!q) return close();
+    setTimeout(() => {
+      const stillQ = input.value.trim().toLowerCase();
+      if (stillQ !== q) return;
+      render(all.filter((o) => o.toLowerCase().includes(q)));
+    }, 120); // async query, like a real search backend
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+});
+
+// Lever-style geocoder: accepts typing, but any value not committed from a
+// suggestion is rejected — cleared on blur. A single full-string value-write
+// finds no match ("No location found"), so plain setNativeValue gets reverted.
+document.querySelectorAll('.geocoder').forEach((input) => {
+  let panel = null;
+  let committed = '';
+  const cities = JSON.parse(input.dataset.cities);
+
+  function close() {
+    if (panel) { panel.remove(); panel = null; }
+  }
+
+  function render(q) {
+    close();
+    panel = document.createElement('div');
+    panel.className = 'listbox';
+    const r = input.getBoundingClientRect();
+    panel.style.left = (r.left + scrollX) + 'px';
+    panel.style.top = (r.bottom + scrollY) + 'px';
+    // geocoder matches short queries only — the full "City, ST, Country"
+    // saved string finds nothing, mirroring real geocode search
+    const matches = q.length <= 20 ? cities.filter((c) => c.toLowerCase().startsWith(q.toLowerCase())) : [];
+    if (!matches.length) {
+      const none = document.createElement('div');
+      none.textContent = 'No location found. Try a different search.';
+      panel.appendChild(none);
+    } else {
+      matches.forEach((text) => {
+        const item = document.createElement('div');
+        item.textContent = text;
+        item.style.cursor = 'pointer';
+        item.addEventListener('click', () => {
+          committed = text;
+          input.value = text;
+          close();
+        });
+        panel.appendChild(item);
+      });
+    }
+    input.parentElement.appendChild(panel); // in-container, not portaled (like Lever)
+  }
+
+  input.addEventListener('input', () => {
+    committed = '';
+    const q = input.value.trim();
+    if (!q) return close();
+    setTimeout(() => { if (input.value.trim() === q) render(q); }, 120);
+  });
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (input.value && input.value !== committed) input.value = ''; // reject uncommitted text
+      close();
+    }, 100);
   });
 });
 </script>

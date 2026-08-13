@@ -1,5 +1,21 @@
 # Dropdown driver — ATS behavior matrix (2026-08-13)
 
+> **Update (same day):** both gaps below are FIXED — typeahead driver + unlabeled-widget
+> label fallback landed in src/fill.js. Re-smoke results:
+> - **Ashby (Ambrook) Location: PASS** — "Location" resolved via preceding-sibling
+>   fallback (85), typed query "New York" rendered options, committed
+>   "New York, United States", 4.4s, verified live.
+> - **Lever location:** engine writes the value; when Lever's geocoder rejects and
+>   clears it (behavior observed to vary between visits), the recovery pass re-drives
+>   it as a typeahead — verified against the fixture geocoder clone; on the live
+>   re-smoke Lever accepted the plain write outright (value persisted through a real
+>   click+Tab blur), so the recovery path stayed idle by design.
+> - Fixture gained three widgets covering all new paths (search-driven combobox,
+>   unlabeled combobox, rejecting geocoder); all pass, full regression intact
+>   (13 filled / 6 skipped, guards hold). All 5 node suites green.
+> - Note for throttled/background tabs: synthetic typing is dispatched as one burst
+>   (per-char timers get clamped to ~1s in background tabs and would blow the budget).
+
 Scope: dropdown function only (native `<select>`, ARIA combobox driver, dropdown-like
 widgets). Engine injected verbatim from `src/fill.js` @ f265b2d into live pages in
 Chrome, invoked exactly as `src/popup.js` does. Nothing submitted on any page.

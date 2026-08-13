@@ -80,9 +80,16 @@ export async function fillForms(profile, equiv, optionThreshold) {
     return null;
   }
 
+  // Query to type into a search-driven widget: the first comma-segment of the
+  // saved value. Geocoder-style searches reject the full "City, ST, Country"
+  // string but match on "City" and return options the matcher can then score.
+  function queryTextFor(value) {
+    return (value || "").split(",")[0].trim();
+  }
+
   // Node-test escape hatch: return the pure internals without touching the DOM.
   if (profile && profile.__export) {
-    return { scoreOption, bestOption, canonicalTokens, matchGroupParts, interpretBoolean };
+    return { scoreOption, bestOption, canonicalTokens, matchGroupParts, interpretBoolean, queryTextFor };
   }
 
   const TEXT_TYPES = ["text", "email", "tel", "url", "search", ""];
@@ -127,6 +134,37 @@ export async function fillForms(profile, equiv, optionThreshold) {
     return t;
   }
 
+  // Bounded walk up nearby containers scanning preceding siblings for a
+  // label-ish node. Never climbs past the form (or body): a page-level
+  // paragraph is not this control's question, and matching it mis-fills.
+  // Shared by group-question resolution and the unlabeled-widget fallback
+  // (Ashby's searchable-select has no label wiring at all — its question
+  // text is a preceding sibling).
+  function precedingQuestionText(el) {
+    let node = el.closest("div, section, td, li, ul, ol") || el.parentElement;
+    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+      if (/^(FORM|BODY|HTML)$/.test(node.tagName)) break;
+      let sib = node.previousElementSibling;
+      let hops = 0;
+      while (sib && hops < 3) {
+        if (/^(LABEL|LEGEND|H1|H2|H3|H4|H5|H6|P)$/.test(sib.tagName) && sib.textContent.trim()) {
+          return sib.textContent;
+        }
+        sib = sib.previousElementSibling;
+        hops++;
+      }
+    }
+    return "";
+  }
+
+  // Question text for a lone control: explicit label wiring first, preceding
+  // sibling as fallback. Used for text/select/combobox field matching — radio
+  // OPTION labels must keep plain labelTextFor (an option's label is its own
+  // text, never the group question).
+  function questionTextFor(el) {
+    return labelTextFor(el) || precedingQuestionText(el);
+  }
+
   // Question text for a radio/checkbox group: fieldset legend, shared
   // aria-labelledby, ARIA group label, else nearest preceding label/heading.
   function groupQuestionText(els) {
@@ -169,23 +207,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
         if (t.trim()) return t;
       }
     }
-    // Walk up a few containers, scanning preceding siblings for a label-ish
-    // node. Never climb past the form (or body): a page-level paragraph is
-    // not this group's question, and matching it mis-fills unrelated groups.
-    let node = first.closest("div, section, td, li, ul, ol") || first.parentElement;
-    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
-      if (/^(FORM|BODY|HTML)$/.test(node.tagName)) break;
-      let sib = node.previousElementSibling;
-      let hops = 0;
-      while (sib && hops < 3) {
-        if (/^(LABEL|LEGEND|H1|H2|H3|H4|H5|H6|P)$/.test(sib.tagName) && sib.textContent.trim()) {
-          return sib.textContent;
-        }
-        sib = sib.previousElementSibling;
-        hops++;
-      }
-    }
-    return "";
+    return precedingQuestionText(first);
   }
 
   // Collect matching elements across the document AND any open shadow roots,
@@ -240,8 +262,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
     legacy && legacy.snapshots instanceof Map
       ? legacy
       : (window.__quickfillUndo = { snapshots: new Map(), results: [] });
+  const snappedNow = new Set(); // snapshots THIS run created (for failed-fill retraction)
   function snap(el, snapshot) {
-    if (!store.snapshots.has(el)) store.snapshots.set(el, snapshot);
+    if (!store.snapshots.has(el)) {
+      store.snapshots.set(el, snapshot);
+      snappedNow.add(el);
+    }
   }
 
   // ---- build working field set (derive fullName from first+last when empty) ----
@@ -372,9 +398,9 @@ export async function fillForms(profile, equiv, optionThreshold) {
           : false,
     });
     const descriptors = [
-      ...texts.map((el) => desc(el, "text", labelTextFor(el))),
-      ...selects.map((el) => desc(el, "select", labelTextFor(el))),
-      ...combos.map((el) => desc(el, "combobox", labelTextFor(el))),
+      ...texts.map((el) => desc(el, "text", questionTextFor(el))),
+      ...selects.map((el) => desc(el, "select", questionTextFor(el))),
+      ...combos.map((el) => desc(el, "combobox", questionTextFor(el))),
     ];
     for (const byName of groupMap.values()) {
       for (const { type, els } of byName.values()) {
@@ -395,6 +421,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
 
   const filled = [];
   let skipped = 0;
+  const textRows = []; // el -> result row, for the typeahead recovery pass
 
   // ---- text-like inputs ----
   for (const el of texts) {
@@ -402,20 +429,22 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    const match = scoreField(el, labelTextFor(el));
+    const match = scoreField(el, questionTextFor(el));
     if (!match || match.score < ACCEPT) {
       skipped++;
       continue;
     }
     snap(el, { kind: "value", prev: el.value });
     setNativeValue(el, match.field.value);
-    filled.push({
+    const row = {
       key: match.field.key,
       label: match.field.label,
       value: match.field.value,
       score: match.score,
       undoable: true,
-    });
+    };
+    filled.push(row);
+    textRows.push({ el, row });
   }
 
   // ---- native selects ----
@@ -426,7 +455,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    const match = scoreField(el, labelTextFor(el));
+    const match = scoreField(el, questionTextFor(el));
     if (!match || match.score < ACCEPT) {
       skipped++;
       continue;
@@ -601,6 +630,30 @@ export async function fillForms(profile, equiv, optionThreshold) {
     el.blur && el.blur();
   }
 
+  // Per-character synthetic typing. Search-driven widgets (Lever's geocoder,
+  // Ashby's searchable-select) ignore a single value-write but run their query
+  // on insertText input events — no trusted events required. Characters are
+  // dispatched in one synchronous burst: widgets debounce their query after
+  // the LAST input event, and per-char timers get clamped to ~1s each in
+  // throttled tabs, which would blow the frame budget on a single field.
+  async function typeInto(el, text) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    el.focus();
+    for (const ch of text) {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: ch, bubbles: true }));
+      setter.call(el, el.value + ch);
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: ch, inputType: "insertText" }));
+      el.dispatchEvent(new KeyboardEvent("keyup", { key: ch, bubbles: true }));
+    }
+    await wait(120); // let the widget's debounced query see the settled value
+  }
+
+  function clearTyped(el) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(el, "");
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  }
+
   function displayedText(el) {
     const own = (el.value !== undefined && el.value) || "";
     if (own) return own;
@@ -615,15 +668,28 @@ export async function fillForms(profile, equiv, optionThreshold) {
   async function fillCombobox(el, field) {
     const prevText = displayedText(el);
     const preexisting = new Set(visibleOptions());
+    const typable = el.value !== undefined && !el.readOnly;
+    let queryTyped = "";
     openWidget(el);
-    const options = await waitForOptions(el, preexisting);
+    let options = await waitForOptions(el, preexisting);
+    if (!options.length && typable) {
+      // Search-driven widget (Ashby-style): options render only after a typed
+      // query. Type the saved value's first comma-segment and wait again.
+      queryTyped = queryTextFor(field.value);
+      if (queryTyped) {
+        await typeInto(el, queryTyped);
+        options = await waitForOptions(el, preexisting);
+      }
+    }
     if (!options.length) {
+      if (queryTyped) clearTyped(el);
       closeWidget(el);
       return false;
     }
     const labels = options.map((o) => (o.textContent || "").trim());
     const best = bestOption(field.value, labels);
     if (!best || best.score < optionThreshold) {
+      if (queryTyped) clearTyped(el);
       closeWidget(el);
       return false;
     }
@@ -637,13 +703,17 @@ export async function fillForms(profile, equiv, optionThreshold) {
     // Verify commit: displayed value reflects the choice, aria marks it selected,
     // or (weakest signal) the menu we scored closed in response to the click —
     // scoped to this widget's options, never a page-global "no options" check.
+    // After a typed query the input still holds the query text, which would
+    // fuzzy-match the option label — the text signal only counts once the
+    // displayed value moved past what we typed ourselves.
     const now = displayedText(el);
     const committed =
-      (now && scoreOption(labels[best.index], now) >= optionThreshold) ||
+      (now && now !== queryTyped && scoreOption(labels[best.index], now) >= optionThreshold) ||
       target.getAttribute("aria-selected") === "true" ||
       el.getAttribute("aria-expanded") === "false" ||
       !options.some((o) => o.isConnected && visible(o));
     if (!committed) {
+      if (queryTyped) clearTyped(el);
       closeWidget(el);
       return false;
     }
@@ -668,7 +738,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    const match = scoreField(el, labelTextFor(el));
+    const match = scoreField(el, questionTextFor(el));
     if (!match || match.score < ACCEPT) {
       skipped++;
       continue;
@@ -693,6 +763,124 @@ export async function fillForms(profile, equiv, optionThreshold) {
       });
     } else {
       skipped++;
+    }
+  }
+
+  // ---- typeahead recovery for reverted text writes (Lever-style geocoders) ----
+  // A bare geocoder input (no ARIA) accepts our value-write, then rejects it
+  // once its search finds nothing for the full string. Detect the reversion,
+  // re-drive the field as a typeahead: per-char query, wait for suggestion
+  // nodes near the input, score them, click the best. Serial, bounded.
+  function leafCandidates(scope, input) {
+    return [...scope.querySelectorAll("*")].filter(
+      (n) =>
+        n !== input &&
+        !n.children.length &&
+        visible(n) &&
+        !/^(SCRIPT|STYLE|LABEL|LEGEND)$/.test(n.tagName) &&
+        n.textContent.trim().length >= 2 &&
+        n.textContent.trim().length <= 80 &&
+        !n.contains(input)
+    );
+  }
+
+  function suggestionScope(el) {
+    // Suggestions render inside a nearby ancestor container, not portaled to
+    // body on the widgets seen so far (Lever). Two levels above the closest
+    // div bounds the search without swallowing the whole form.
+    let n = el.closest("div") || el.parentElement;
+    for (let i = 0; i < 2 && n && n.parentElement && !/^(FORM|BODY|HTML)$/.test(n.parentElement.tagName); i++) {
+      n = n.parentElement;
+    }
+    return n || document.body;
+  }
+
+  function waitForLeaves(scope, input, preexisting) {
+    const pick = () => {
+      const fresh = leafCandidates(scope, input).filter((n) => !preexisting.has(n));
+      return fresh.length ? fresh : null;
+    };
+    return new Promise((resolve) => {
+      const first = pick();
+      if (first) return resolve(first);
+      let done = false;
+      const finish = (nodes) => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(nodes);
+      };
+      const observer = new MutationObserver(() => {
+        const nodes = pick();
+        if (nodes) finish(nodes);
+      });
+      observer.observe(scope, { childList: true, subtree: true });
+      const timer = setTimeout(() => finish([]), COMBO_OPTION_TIMEOUT);
+    });
+  }
+
+  function retractRow(el, row) {
+    const i = filled.indexOf(row);
+    if (i >= 0) filled.splice(i, 1);
+    skipped++;
+    if (snappedNow.has(el)) {
+      store.snapshots.delete(el);
+      snappedNow.delete(el);
+    }
+  }
+
+  const revertedTexts = [];
+  if (textRows.length) {
+    await wait(300); // give reject-on-search widgets a beat to revert the write
+    for (const entry of textRows) {
+      // Only a CLEARED value counts as rejection — formatters that rewrite the
+      // value (phone masks, trimmers) accepted the fill and must be left alone.
+      if (entry.el.isConnected && entry.el.value === "") revertedTexts.push(entry);
+    }
+  }
+  const typeaheadStart = Date.now();
+  for (const { el, row } of revertedTexts) {
+    if (Date.now() - typeaheadStart > COMBO_FRAME_BUDGET) {
+      retractRow(el, row);
+      continue;
+    }
+    const query = queryTextFor(row.value);
+    if (!query) {
+      retractRow(el, row);
+      continue;
+    }
+    let ok = false;
+    try {
+      const scope = suggestionScope(el);
+      const preexisting = new Set(leafCandidates(scope, el));
+      clearTyped(el);
+      await typeInto(el, query);
+      const cands = await waitForLeaves(scope, el, preexisting);
+      const labels = cands.map((n) => n.textContent.trim());
+      const best = bestOption(row.value, labels);
+      if (best && best.score >= optionThreshold) {
+        const target = cands[best.index];
+        fire(target, "pointerdown");
+        fire(target, "mousedown");
+        fire(target, "pointerup");
+        fire(target, "mouseup");
+        fire(target, "click");
+        await wait(300);
+        // Commit = the widget wrote something beyond our own typed query.
+        ok = !!el.value && el.value !== query;
+      }
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        clearTyped(el);
+        el.blur && el.blur();
+      } catch (e) {
+        /* element gone — retraction below still applies */
+      }
+      retractRow(el, row);
     }
   }
 
