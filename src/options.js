@@ -94,6 +94,12 @@ function flash(msg) {
   statusTimer = setTimeout(() => ($("#status").textContent = ""), 2500);
 }
 
+// Empty-label guard shared by every path that persists state: Save, New, and
+// Duplicate all write the whole v2 state, so all of it must be valid.
+function invalidTemplate() {
+  return state.templates.find((t) => t.fields.some((f) => !f.label));
+}
+
 $("#templateSelect").addEventListener("change", () => {
   stashEditor();
   editingId = $("#templateSelect").value;
@@ -104,6 +110,11 @@ $("#tplAdd").addEventListener("click", async () => {
   const name = prompt("Name for the new template:", "New template");
   if (!name) return;
   stashEditor();
+  const bad = invalidTemplate();
+  if (bad) {
+    flash(`Give every answer in “${bad.name}” a name first.`);
+    return;
+  }
   const t = createTemplate(state, name.trim());
   editingId = t.id;
   await saveState(state);
@@ -116,6 +127,11 @@ $("#tplDuplicate").addEventListener("click", async () => {
   const src = editingTemplate();
   const name = prompt("Name for the copy:", src.name + " copy");
   if (!name) return;
+  const bad = invalidTemplate();
+  if (bad) {
+    flash(`Give every answer in “${bad.name}” a name first.`);
+    return;
+  }
   const t = createTemplate(state, name.trim(), src.id);
   editingId = t.id;
   await saveState(state);
@@ -150,12 +166,14 @@ $("#tplDelete").addEventListener("click", async () => {
 $("#addField").addEventListener("click", () => addFieldRow({ label: "", value: "", aliases: [] }));
 
 $("#save").addEventListener("click", async () => {
-  const fields = collectFields();
-  if (fields.some((f) => !f.label)) {
-    flash("Give every answer a name before saving.");
+  stashEditor();
+  // Validate every template, not just the visible one — edits stashed while
+  // switching templates must not slip past the empty-label guard.
+  const bad = invalidTemplate();
+  if (bad) {
+    flash(`Give every answer in “${bad.name}” a name before saving.`);
     return;
   }
-  stashEditor();
   await saveState(state);
   flash("Answers saved.");
 });

@@ -101,10 +101,19 @@ check("rename changes only the name", () => {
   assert.equal(s.templates[0].name, "Design");
 });
 
+check("createTemplate never moves lastTemplateId (KTD5: only manual popup choice does)", () => {
+  const s = migrateState(v1);
+  const before = s.lastTemplateId;
+  createTemplate(s, "Two");
+  assert.equal(s.lastTemplateId, before);
+  assert.equal(activeTemplate(s).id, before);
+});
+
 check("activeTemplate follows lastTemplateId, falls back to first", () => {
   const s = migrateState(v1);
-  const copy = createTemplate(s, "Two");
-  assert.equal(activeTemplate(s).id, copy.id);
+  createTemplate(s, "Two");
+  setSiteMemory(s, null, s.templates[1].id); // manual choice moves last-used
+  assert.equal(activeTemplate(s).id, s.templates[1].id);
   s.lastTemplateId = "nope";
   assert.equal(activeTemplate(s).id, s.templates[0].id);
 });

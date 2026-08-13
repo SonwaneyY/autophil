@@ -195,6 +195,10 @@ async function init() {
   }
 
   try {
+    // Controls stay disabled until init settles: a Fill click or template
+    // switch during the probe/scan rounds would start a second fillForms
+    // concurrent with round 2, violating serial-within-frame (KTD3).
+    setBusy(true);
     // Round 0: does this page already carry a fill from this page load?
     const probes = await exec(getFillState);
     const ran = probes.some((r) => r.result?.ran);
@@ -215,14 +219,20 @@ async function init() {
     // Round 1: scan + gate (KTD8). Below the gate nothing is written.
     const scans = await exec(fillForms, [{ __scanOnly: true }, EQUIVALENCES, THRESHOLD]);
     const descriptors = scans.flatMap((r) => r.result?.descriptors || []);
-    const gate = evaluateGate(descriptors, currentTemplate.fields);
+    const gate = evaluateGate(descriptors, currentTemplate.fields, {
+      fillNonEmpty: currentTemplate.fillNonEmpty,
+    });
     if (gate.fillWorthy) {
       await runFill(currentTemplate); // round 2
+    } else if (gate.prefilledMatches >= 2) {
+      setStatus("This form already looks filled in — nothing changed.");
     } else {
       setStatus("This page doesn’t look like an application form — nothing filled.");
     }
   } catch (e) {
     setStatus("Couldn’t read this page. Try reloading it, then fill again.");
+  } finally {
+    setBusy(false);
   }
 }
 

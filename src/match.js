@@ -151,10 +151,22 @@ const GENERIC_LABELS = new Set(["name", "search", "q", "your name"]);
 
 // KTD8: fill-worthy iff >= 2 accepted matches including one non-generic —
 // a lone "name"/"search" box (webmail, CRM, search bars) never triggers a write.
-export function evaluateGate(descriptors, fields, accept = FIELD_ACCEPT) {
+// Counts only descriptors the fill drivers would actually attempt: prefilled
+// controls are skipped (unless fillNonEmpty), and radio/checkbox groups with no
+// question text are skipped — the gate must not promise fills the drivers refuse.
+export function evaluateGate(descriptors, fields, opts = {}) {
+  const accept = opts.accept ?? FIELD_ACCEPT;
+  const fillNonEmpty = !!opts.fillNonEmpty;
   let acceptedCount = 0;
   let nonGeneric = 0;
+  let prefilledMatches = 0; // matchable fields skipped only because already filled
   for (const d of descriptors || []) {
+    if (d.prefilled && !fillNonEmpty) {
+      const pm = scoreFieldDescriptor(d, fields);
+      if (pm && pm.score >= accept) prefilledMatches++;
+      continue;
+    }
+    if ((d.kind === "radio" || d.kind === "checkbox") && !(d.label || "").trim()) continue;
     const m = scoreFieldDescriptor(d, fields);
     if (!m || m.score < accept) continue;
     acceptedCount++;
@@ -164,5 +176,5 @@ export function evaluateGate(descriptors, fields, accept = FIELD_ACCEPT) {
       GENERIC_LABELS.has(m.via);
     if (!generic) nonGeneric++;
   }
-  return { fillWorthy: acceptedCount >= 2 && nonGeneric >= 1, acceptedCount, nonGeneric };
+  return { fillWorthy: acceptedCount >= 2 && nonGeneric >= 1, acceptedCount, nonGeneric, prefilledMatches };
 }

@@ -123,6 +123,21 @@ check("gate: radio-group descriptor with question text matches like a field", ()
   assert.equal(g.fillWorthy, true);
 });
 
+check("gate: prefilled controls are skipped unless fillNonEmpty", () => {
+  const descs = [d({ label: "Phone number", prefilled: true }), d({ label: "Your email", prefilled: true })];
+  assert.equal(evaluateGate(descs, FIELDS).fillWorthy, false);
+  assert.equal(evaluateGate(descs, FIELDS, { fillNonEmpty: true }).fillWorthy, true);
+});
+
+check("gate: radio/checkbox groups without question text are not counted", () => {
+  const g = evaluateGate(
+    [d({ kind: "radio", label: "", name: "sponsorship" }), d({ kind: "radio", label: "", name: "relocation" })],
+    FIELDS
+  );
+  assert.equal(g.acceptedCount, 0);
+  assert.equal(g.fillWorthy, false);
+});
+
 if (failures) {
   console.error(`\n${failures} failing`);
   process.exit(1);

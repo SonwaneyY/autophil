@@ -136,7 +136,13 @@ export async function fillForms(profile, equiv, optionThreshold) {
     const fs = first.closest("fieldset");
     if (fs) {
       const lg = fs.querySelector("legend");
-      if (lg && lg.textContent.trim()) return lg.textContent;
+      // The legend is this group's question only when the fieldset holds no
+      // other groups — an EEO-style fieldset wrapping several questions would
+      // otherwise label every group with the section heading.
+      const foreign = [...fs.querySelectorAll('input[type="radio"], input[type="checkbox"]')].some(
+        (i) => !els.includes(i)
+      );
+      if (lg && lg.textContent.trim() && !foreign) return lg.textContent;
     }
     const ref = first.getAttribute("aria-labelledby");
     if (ref && els.every((e) => e.getAttribute("aria-labelledby") === ref)) {
@@ -282,6 +288,8 @@ export async function fillForms(profile, equiv, optionThreshold) {
   const selects = [];
   const combos = [];
   const groupMap = new Map(); // root -> Map(name -> { type, els })
+  const anonContainers = new Map(); // container el -> stable index for unnamed radios
+  let anonSeq = 0; // unnamed checkboxes: independent singletons
 
   function isCombobox(el) {
     if (el.tagName === "SELECT") return false;
@@ -312,7 +320,22 @@ export async function fillForms(profile, equiv, optionThreshold) {
         const root = el.getRootNode();
         if (!groupMap.has(root)) groupMap.set(root, new Map());
         const byName = groupMap.get(root);
-        const key = ty + ":" + (el.getAttribute("name") || "#" + byName.size + Math.random());
+        // Unnamed radios group by their container (radios are inherently a
+        // group); unnamed checkboxes stay independent singletons. Keys must be
+        // deterministic — a random key would split radio sets into singletons.
+        let key;
+        const nm = el.getAttribute("name");
+        if (nm) {
+          key = ty + ":" + nm;
+        } else if (ty === "radio") {
+          // Nearest per-question container only — a fieldset often wraps many
+          // questions and would merge separate unnamed groups into one.
+          const container = el.closest('[role="radiogroup"]') || el.parentElement || el;
+          if (!anonContainers.has(container)) anonContainers.set(container, anonContainers.size);
+          key = "radio:#anon" + anonContainers.get(container);
+        } else {
+          key = "checkbox:#anon" + anonSeq++;
+        }
         if (!byName.has(key)) byName.set(key, { type: ty, els: [] });
         byName.get(key).els.push(el);
       } else if (isCombobox(el)) {
@@ -341,7 +364,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
       id: el.id || "",
       placeholder: el.getAttribute("placeholder") || "",
       autocomplete: (el.getAttribute("autocomplete") || "").trim().toLowerCase(),
-      prefilled: el.tagName === "INPUT" || el.tagName === "TEXTAREA" ? !!el.value : false,
+      prefilled:
+        el.tagName === "SELECT"
+          ? el.selectedIndex > 0 && !!el.value
+          : el.tagName === "INPUT" || el.tagName === "TEXTAREA"
+          ? !!el.value
+          : false,
     });
     const descriptors = [
       ...texts.map((el) => desc(el, "text", labelTextFor(el))),
@@ -354,7 +382,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
         const label = lone
           ? labelTextFor(els[0]) || groupQuestionText(els)
           : groupQuestionText(els);
-        descriptors.push(desc(els[0], type, label, lone));
+        const dsc = desc(els[0], type, label, lone);
+        // A radio/checkbox input's .value is always truthy (defaults to "on")
+        // — for groups "prefilled" means something is already checked, which
+        // is the same signal the fill driver's anyChecked guard uses.
+        dsc.prefilled = els.some((e) => e.checked);
+        descriptors.push(dsc);
       }
     }
     return { descriptors, frame: location.href };
@@ -387,6 +420,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
 
   // ---- native selects ----
   for (const el of selects) {
+    // Pre-fill guard (mirrors the text-input guard): a selection past index 0
+    // is a deliberate choice — index 0 is almost always the placeholder row.
+    if (el.selectedIndex > 0 && el.value && !profile.fillNonEmpty) {
+      skipped++;
+      continue;
+    }
     const match = scoreField(el, labelTextFor(el));
     if (!match || match.score < ACCEPT) {
       skipped++;
@@ -565,9 +604,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
   function displayedText(el) {
     const own = (el.value !== undefined && el.value) || "";
     if (own) return own;
+    // Prefer the widget's own text — ancestor hosts drag in label/placeholder
+    // text, which made commit verification false-positive.
+    const self = (el.textContent || "").trim();
+    if (self) return self;
     const host = el.closest('[class*="select"], [class*="combobox"], [class*="dropdown"]');
-    const src = host || el.parentElement || el;
-    return (src.textContent || "").trim();
+    return host ? (host.textContent || "").trim() : "";
   }
 
   async function fillCombobox(el, field) {
@@ -586,7 +628,6 @@ export async function fillForms(profile, equiv, optionThreshold) {
       return false;
     }
     const target = options[best.index];
-    snap(el, { kind: "combo", prevText });
     fire(target, "pointerdown");
     fire(target, "mousedown");
     fire(target, "pointerup");
@@ -594,22 +635,39 @@ export async function fillForms(profile, equiv, optionThreshold) {
     fire(target, "click");
     await wait(150);
     // Verify commit: displayed value reflects the choice, aria marks it selected,
-    // or (weakest signal) the menu closed in response to the click.
+    // or (weakest signal) the menu we scored closed in response to the click —
+    // scoped to this widget's options, never a page-global "no options" check.
     const now = displayedText(el);
     const committed =
       (now && scoreOption(labels[best.index], now) >= optionThreshold) ||
       target.getAttribute("aria-selected") === "true" ||
       el.getAttribute("aria-expanded") === "false" ||
-      !visibleOptions().length;
+      !options.some((o) => o.isConnected && visible(o));
     if (!committed) {
       closeWidget(el);
       return false;
     }
+    // Snapshot only after a verified commit — a failed attempt must leave no
+    // trace, or getFillState would report ran:true and the popup would suppress
+    // auto-fill on a page where nothing was actually filled.
+    snap(el, { kind: "combo", prevText });
     return true;
   }
 
   const comboStart = Date.now();
   for (const el of combos) {
+    // Pre-fill guard: an input-based combobox with a value, or one we already
+    // committed this page load, is not re-driven (no re-open/re-animate churn).
+    // After an undo (store.undone) the value guard is waived: restoreForms
+    // can't clear non-undoable widgets, and a template-switch refill must be
+    // able to overwrite them — fill wins over undo, no mixed-template state.
+    const alreadySet =
+      (store.snapshots.get(el) || {}).kind === "combo" ||
+      (el.value !== undefined && el.value && !store.undone);
+    if (alreadySet && !profile.fillNonEmpty) {
+      skipped++;
+      continue;
+    }
     const match = scoreField(el, labelTextFor(el));
     if (!match || match.score < ACCEPT) {
       skipped++;

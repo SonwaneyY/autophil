@@ -176,7 +176,8 @@ export function createTemplate(state, name, fromTemplateId) {
     : freshTemplate(name);
   if (!src) t.name = name;
   state.templates.push(t);
-  state.lastTemplateId = t.id;
+  // KTD5: only a manual popup choice moves lastTemplateId — creating a (still
+  // empty) template in Options must not hijack the fill precedence chain.
   return t;
 }
 
