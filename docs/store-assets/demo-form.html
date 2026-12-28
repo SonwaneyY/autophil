@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Product Designer — Application</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2433; background: #f5f6f8; }
+  header { background: #fff; border-bottom: 1px solid #e4e7ec; padding: 18px 56px; display: flex; align-items: baseline; gap: 14px; }
+  header b { font-size: 17px; letter-spacing: 0.2px; }
+  header span { color: #667085; font-size: 13px; }
+  main { width: 760px; margin: 28px 0 60px 56px; background: #fff; border: 1px solid #e4e7ec; border-radius: 12px; padding: 30px 34px 34px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #667085; margin: 0 0 22px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
+  .full { grid-column: 1 / -1; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="tel"], select { width: 100%; padding: 9px 11px; border: 1px solid #cfd4dc; border-radius: 7px; font: inherit; background: #fff; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+  .opts { display: flex; gap: 18px; font-size: 14px; }
+  .opts label { font-weight: 400; margin: 0; display: flex; gap: 6px; align-items: center; }
+  h2 { font-size: 15px; margin: 26px 0 14px; padding-top: 20px; border-top: 1px solid #eef0f3; }
+</style>
+</head>
+<body>
+<header><b>Example Co.</b><span>Careers · Product Designer · Remote (US)</span></header>
+<main>
+  <h1>Apply for this job</h1>
+  <p class="sub">Demo form used for AutoPhil screenshots. It submits nothing.</p>
+  <form onsubmit="return false">
+    <div class="grid">
+      <div><label for="fn">First name</label><input id="fn" type="text" /></div>
+      <div><label for="ln">Last name</label><input id="ln" type="text" /></div>
+      <div><label for="em">Email</label><input id="em" type="email" /></div>
+      <div><label for="ph">Phone</label><input id="ph" type="tel" /></div>
+      <div><label for="loc">Current location</label><input id="loc" type="text" /></div>
+      <div><label for="co">Current company</label><input id="co" type="text" /></div>
+      <div><label for="li">LinkedIn profile</label><input id="li" type="text" /></div>
+      <div><label for="pf">Portfolio URL</label><input id="pf" type="text" /></div>
+    </div>
+    <h2>A few questions</h2>
+    <div class="grid">
+      <fieldset><legend>Are you legally authorized to work in the United States?</legend>
+        <div class="opts"><label><input type="radio" name="auth" value="yes" /> Yes</label><label><input type="radio" name="auth" value="no" /> No</label></div></fieldset>
+      <fieldset><legend>Will you now or in the future require visa sponsorship?</legend>
+        <div class="opts"><label><input type="radio" name="spon" value="yes" /> Yes</label><label><input type="radio" name="spon" value="no" /> No</label></div></fieldset>
+      <div><label for="hear">How did you hear about this role?</label>
+        <select id="hear"><option value="">Select…</option><option>Company website</option><option>LinkedIn</option><option>Referral</option><option>Other</option></select></div>
+      <div><label for="vet">Veteran status</label>
+        <select id="vet"><option value="">Select…</option><option>I am a protected veteran</option><option>I am not a protected veteran</option><option>I don't wish to answer</option></select></div>
+      <div class="full"><label for="why">Why do you want to work here?</label><input id="why" type="text" placeholder="AutoPhil leaves questions like this for you" /></div>
+    </div>
+  </form>
+</main>
+</body>
+</html>

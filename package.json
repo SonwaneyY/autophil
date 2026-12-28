@@ -1,0 +1,13 @@
+{
+  "name": "autophil",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/match.test.mjs && node tests/parity.test.mjs && node tests/fill-logic.test.mjs && node tests/storage-migrate.test.mjs && node tests/template-select.test.mjs",
+    "bench": "node tests/real-forms/bench.mjs",
+    "bench:record": "node tests/real-forms/record.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

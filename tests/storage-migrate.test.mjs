@@ -8,6 +8,9 @@ import {
   setSiteMemory,
   siteKeyFor,
   activeTemplate,
+  mergeDefaults,
+  DEFAULT_FIELDS,
+  DEFAULTS_VERSION,
 } from "../src/storage.js";
 
 let failures = 0;
@@ -42,7 +45,15 @@ check("v1 in, v2 out: Default template carries everything unchanged", () => {
   assert.equal(s.templates.length, 1);
   const t = s.templates[0];
   assert.equal(t.name, "Default");
-  assert.deepEqual(t.fields, v1.fields);
+  // Every stored field survives with its value, flags and aliases intact
+  // (shipped defaults may be merged in around them — see mergeDefaults tests).
+  for (const old of v1.fields) {
+    const now = t.fields.find((f) => f.key === old.key);
+    assert.ok(now, old.key + " lost");
+    assert.equal(now.value, old.value);
+    assert.equal(now.sensitive, old.sensitive);
+    for (const a of old.aliases) assert.ok(now.aliases.includes(a), "alias lost: " + a);
+  }
   assert.equal(t.fillNonEmpty, true);
   assert.equal(s.lastTemplateId, t.id);
   assert.deepEqual(s.siteMemory, {});
@@ -81,8 +92,8 @@ check("duplicate copies values and aliases; edits don't cross-bleed", () => {
   const s = migrateState(v1);
   const copy = createTemplate(s, "Engineering", s.templates[0].id);
   assert.deepEqual(copy.fields, s.templates[0].fields);
-  copy.fields[0].value = "changed@example.com";
-  assert.equal(s.templates[0].fields[0].value, "ada@example.com");
+  copy.fields.find((f) => f.key === "email").value = "changed@example.com";
+  assert.equal(s.templates[0].fields.find((f) => f.key === "email").value, "ada@example.com");
 });
 
 check("delete prunes siteMemory and repoints lastTemplateId", () => {
@@ -145,6 +156,30 @@ check("site keys: invalid url returns null, no throw", () => {
   assert.equal(siteKeyFor("chrome://extensions"), "chrome://extensions");
   assert.equal(siteKeyFor(""), null);
   assert.equal(siteKeyFor(undefined), null);
+});
+
+check("mergeDefaults adds missing shipped fields without touching values or custom fields", () => {
+  const s = migrateState(v1);
+  const t = s.templates[0];
+  assert.equal(s.defaultsVersion, DEFAULTS_VERSION);
+  for (const d of DEFAULT_FIELDS) assert.ok(t.fields.some((f) => f.key === d.key), "missing default " + d.key);
+  assert.equal(t.fields.find((f) => f.key === "ssn").value, "123"); // custom field kept
+  assert.equal(t.fields.find((f) => f.key === "ssn").sensitive, true);
+  assert.equal(t.fields.find((f) => f.key === "github").value, ""); // new fields arrive empty
+  assert.ok(t.fields.find((f) => f.key === "email").aliases.includes("email address")); // new aliases merged
+});
+
+check("mergeDefaults runs once: a current-version state is left exactly as stored", () => {
+  const s = migrateState(v1);
+  s.templates[0].fields = s.templates[0].fields.filter((f) => f.key !== "github"); // user removed a field
+  const again = migrateState(structuredClone(s));
+  assert.equal(again.templates[0].fields.some((f) => f.key === "github"), false);
+});
+
+check("mergeDefaults is idempotent", () => {
+  const t = { fields: structuredClone(v1.fields) };
+  const once = JSON.stringify(mergeDefaults(t).fields);
+  assert.equal(JSON.stringify(mergeDefaults(t).fields), once);
 });
 
 if (failures) {

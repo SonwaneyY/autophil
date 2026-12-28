@@ -13,7 +13,8 @@
 
 export async function fillForms(profile, equiv, optionThreshold) {
   // ---- pure matcher (inline copy of src/match.js — keep in sync, parity-gated) ----
-  const STOPWORDS = new Set(["of", "the", "and", "s"]);
+  const STOPWORDS = new Set(["of", "the", "and", "or", "s"]);
+  const NEGATIONS = new Set(["no", "not", "don", "doesn", "never", "none", "non"]);
   const normalize = (s) =>
     (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const foldS = (t) =>
@@ -50,7 +51,12 @@ export async function fillForms(profile, equiv, optionThreshold) {
     let overlap = 0;
     for (const t of a) if (b.has(t)) overlap++;
     if (!overlap) return 0;
-    return Math.round(100 * (0.6 * (overlap / a.size) + 0.4 * (overlap / b.size)));
+    let score = 100 * (0.6 * (overlap / a.size) + 0.4 * (overlap / b.size));
+    const first = (set) => set.values().next().value;
+    if (b.size === 1 && (first(b) === "yes" || first(b) === "no") && first(a) === first(b)) score = 100;
+    const neg = (set) => [...set].some((t) => NEGATIONS.has(t));
+    if (neg(a) !== neg(b)) score *= 0.5;
+    return Math.round(score);
   }
 
   function bestOption(savedValue, labels) {
@@ -61,6 +67,52 @@ export async function fillForms(profile, equiv, optionThreshold) {
     });
     return best;
   }
+
+  // bestOption, except a bare yes/no answer facing several same-polarity
+  // options is ambiguous -> null (see src/match.js pickOption).
+  function pickOption(savedValue, labels) {
+    const best = bestOption(savedValue, labels);
+    const v = canonicalTokens(savedValue);
+    const toks = (labels || []).map((l) => canonicalTokens(l));
+    if (best && v.length === 1 && (v[0] === "yes" || v[0] === "no")) {
+      const same = toks.filter((t) => t[0] === v[0]);
+      if (same.length > 1 && !same.some((t) => t.length === 1)) return null;
+    }
+    if (best && best.score >= optionThreshold) return best;
+    // Polarity fallback: a negative answer ("No", "I am not a veteran") facing
+    // exactly one negative option ("No military service", "I have not been
+    // employed here") means that option. "Prefer not to say"-style rows are not
+    // answers and never count.
+    const isNeg = (t) => t.some((x) => NEGATIONS.has(x));
+    if (isNeg(v)) {
+      const DECLINE = /\b(wish|prefer|decline|choose|rather)\b/;
+      const negs = [];
+      (labels || []).forEach((l, i) => {
+        if (isNeg(toks[i]) && !DECLINE.test(normalize(l))) negs.push(i);
+      });
+      if (negs.length === 1) return { index: negs[0], score: 60 };
+    }
+    return best;
+  }
+
+  function wordMatch(hay, needle) {
+    if (!hay || !needle) return false;
+    if (hay === needle) return true;
+    const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\  // Comma-separated saved value vs checkbox-group labels");
+    return new RegExp("(?:^|\\b)" + esc + "(?:\\b|$)").test(hay);
+  }
+
+  // Label -> field matching helpers (inline copy of src/match.js, parity-gated).
+  const FILLER = new Set(["a", "an", "the", "your", "my", "please", "enter", "of", "optional", "required", "is", "what", "s"]);
+  const contentTokenCount = (norm) => norm.split(" ").filter((t) => t && !FILLER.has(t)).length;
+  function aliasFit(label, alias, loose) {
+    if (!wordMatch(label, alias)) return 0;
+    if (loose) return alias.length;
+    const aliasWords = alias.split(" ").length;
+    return aliasWords >= 2 || contentTokenCount(label) <= aliasWords + 2 ? alias.length : 0;
+  }
+  const isFollowUp = (norm) => /^if\b|\bif (different|other|yes|no|not|so)\b/.test(norm);
+  const isYesNoQuestion = (norm) => /^(do|does|did|are|is|am|will|would|have|has|can|could)\b/.test(norm);
 
   // Comma-separated saved value vs checkbox-group labels: indexes to check.
   function matchGroupParts(savedValue, labels) {
@@ -87,22 +139,32 @@ export async function fillForms(profile, equiv, optionThreshold) {
     return (value || "").split(",")[0].trim();
   }
 
+  // The single most telling word of a value, for a second search attempt:
+  // the longest word that isn't generic institution/filler vocabulary.
+  function keywordFor(value) {
+    const GENERIC = new Set(["university", "college", "institute", "school", "state", "of", "at", "the", "and", "for", "in"]);
+    const words = normalize(queryTextFor(value)).split(" ").filter((w) => w && !GENERIC.has(w));
+    return words.sort((a, b) => b.length - a.length)[0] || "";
+  }
+
   // Node-test escape hatch: return the pure internals without touching the DOM.
   if (profile && profile.__export) {
-    return { scoreOption, bestOption, canonicalTokens, matchGroupParts, interpretBoolean, queryTextFor };
+    return { scoreOption, bestOption, pickOption, aliasFit, isYesNoQuestion, isFollowUp, canonicalTokens, matchGroupParts, interpretBoolean, queryTextFor, keywordFor };
   }
 
   const TEXT_TYPES = ["text", "email", "tel", "url", "search", ""];
   const ACCEPT = 40; // minimum field-match score to fill
   const COMBO_OPTION_TIMEOUT = 2000; // ms to wait for a widget's options to render
-  const COMBO_FRAME_BUDGET = 10000; // ms total for all combobox work in this frame
+  const COMBO_FRAME_BUDGET = 25000; // ms total for all combobox work in this frame
 
   // ---- DOM helpers (self-contained) ----
-  function wordMatch(hay, needle) {
-    if (!hay || !needle) return false;
-    if (hay === needle) return true;
-    const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp("(?:^|\\b)" + esc + "(?:\\b|$)").test(hay);
+  // A label's own words: a <label> that wraps its control (Lever) would
+  // otherwise read "GenderSelect ...MaleFemale" — option text glued on.
+  function textSansControls(node) {
+    if (!node.querySelector("select, input, textarea, button, option")) return node.textContent;
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("select, input, textarea, button, script, style").forEach((n) => n.remove());
+    return copy.textContent;
   }
 
   function labelTextFor(el) {
@@ -113,11 +175,11 @@ export async function fillForms(profile, equiv, optionThreshold) {
     let t = "";
     if (el.id) {
       const l = scope.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-      if (l) t = l.textContent;
+      if (l) t = textSansControls(l);
     }
     if (!t) {
       const wrap = el.closest("label");
-      if (wrap) t = wrap.textContent;
+      if (wrap) t = textSansControls(wrap);
     }
     if (!t) {
       const ref = el.getAttribute("aria-labelledby");
@@ -142,12 +204,23 @@ export async function fillForms(profile, equiv, optionThreshold) {
   // text is a preceding sibling).
   function precedingQuestionText(el) {
     let node = el.closest("div, section, td, li, ul, ol") || el.parentElement;
-    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+    for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
       if (/^(FORM|BODY|HTML)$/.test(node.tagName)) break;
       let sib = node.previousElementSibling;
       let hops = 0;
       while (sib && hops < 3) {
-        if (/^(LABEL|LEGEND|H1|H2|H3|H4|H5|H6|P)$/.test(sib.tagName) && sib.textContent.trim()) {
+        const text = sib.textContent.trim();
+        if (/^(LABEL|LEGEND|H1|H2|H3|H4|H5|H6|P)$/.test(sib.tagName) && text) {
+          return sib.textContent;
+        }
+        // Lever-style question text: a plain div/span that holds words and no
+        // controls of its own (an option row is never a question).
+        if (
+          /^(DIV|SPAN|STRONG|B)$/.test(sib.tagName) &&
+          text.length >= 2 &&
+          text.length <= 400 &&
+          !sib.querySelector("input, select, textarea, button, [role='radio'], [role='option']")
+        ) {
           return sib.textContent;
         }
         sib = sib.previousElementSibling;
@@ -236,9 +309,20 @@ export async function fillForms(profile, equiv, optionThreshold) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
     el.dispatchEvent(new Event("blur", { bubbles: true }));
+    // React 17+ maps onBlur to native focusout, not blur — commit-on-blur
+    // forms (Ashby) never move the value from input state to the answer
+    // store without it, and submit then reports the field as missing.
+    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
 
+  // A real click is what React-controlled checkboxes (Ashby) listen for —
+  // writing .checked and dispatching change leaves their state untouched and
+  // the box reverts on the next render. Setter + events is the fallback for
+  // a click some handler swallowed.
   function setNativeChecked(el, checked) {
+    if (el.checked === checked) return;
+    el.click();
+    if (el.checked === checked) return;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set;
     setter.call(el, checked);
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -281,34 +365,114 @@ export async function fillForms(profile, equiv, optionThreshold) {
   const acCount = {};
   fields.forEach((f) => (f.autocomplete || []).forEach((t) => (acCount[t] = (acCount[t] || 0) + 1)));
 
-  function scoreField(el, labelText, opts) {
+  // Work-eligibility answers are true for one country. When the question
+  // names a country and it isn't the one saved in the profile ("authorized to
+  // work in Canada?" for a US-based user), a blanket Yes/No would be a guess
+  // about a legal fact — those fields (countryScoped) sit that question out.
+  const COUNTRIES = {
+    us: ["united states", "usa", "u s a", "u s", "the us", "america"],
+    uk: ["united kingdom", "uk", "u k", "great britain", "england", "scotland", "wales"],
+    canada: ["canada"], india: ["india"], spain: ["spain"], germany: ["germany"], france: ["france"],
+    ireland: ["ireland"], netherlands: ["netherlands"], australia: ["australia"], singapore: ["singapore"],
+    japan: ["japan"], china: ["china"], mexico: ["mexico"], brazil: ["brazil"], poland: ["poland"],
+    portugal: ["portugal"], italy: ["italy"], sweden: ["sweden"], switzerland: ["switzerland"],
+    israel: ["israel"], uae: ["united arab emirates", "uae", "dubai"], "new zealand": ["new zealand"],
+    "south korea": ["south korea", "korea"], philippines: ["philippines"], argentina: ["argentina"],
+    colombia: ["colombia"], belgium: ["belgium"], denmark: ["denmark"], norway: ["norway"],
+    finland: ["finland"], austria: ["austria"], romania: ["romania"], turkey: ["turkey"],
+    "south africa": ["south africa"], nigeria: ["nigeria"], pakistan: ["pakistan"], vietnam: ["vietnam"],
+    thailand: ["thailand"], malaysia: ["malaysia"], indonesia: ["indonesia"], "hong kong": ["hong kong"],
+    taiwan: ["taiwan"],
+  };
+  function countriesIn(norm) {
+    const found = new Set();
+    for (const [c, names] of Object.entries(COUNTRIES)) {
+      if (names.some((n) => wordMatch(norm, n))) found.add(c);
+    }
+    return found;
+  }
+  const homeCountries = countriesIn(
+    normalize(((byKey.country && byKey.country.value) || "") + " , " + ((byKey.location && byKey.location.value) || ""))
+  );
+
+  const IDENT_ATTRS = ["data-field-path", "data-automation-id", "data-testid", "data-qa", "data-field", "data-name"];
+
+  // opts.loose: choice controls (the option list gates the fill) accept an
+  // alias anywhere in the question; free-text controls need a tight label or a
+  // multi-word alias. Within a tier the longer (more specific) alias wins.
+  function scoreFieldAll(el, labelText, opts) {
     const booleanOnly = !!(opts && opts.booleanOnly);
+    const loose = !!(opts && opts.loose);
     const ac = (el.getAttribute("autocomplete") || "").trim().toLowerCase();
     const name = normalize(el.getAttribute("name") || "");
     const id = normalize(el.id || "");
     const aria = normalize(el.getAttribute("aria-label") || "");
     const ph = normalize(el.getAttribute("placeholder") || "");
     const lbl = normalize(labelText || "");
-    let best = null;
+    const hay = lbl + " " + aria + " " + name;
+    const tiers = [
+      [lbl, 85, loose],
+      [aria, 75, loose],
+      [name, 60, false],
+      [id, 60, false],
+      [ph, 40, false],
+    ];
+    // Machine identifiers ATSs hang on the control or its wrapper
+    // (Ashby data-field-path="_systemfield_location", Workday
+    // data-automation-id) — same weight as name/id.
+    let node = el;
+    for (let i = 0; node && i < 4; i++, node = node.parentElement) {
+      for (const attr of IDENT_ATTRS) {
+        const v = node.getAttribute && node.getAttribute(attr);
+        if (v && v.length <= 80) tiers.push([normalize(v.replace(/([a-z])([A-Z])/g, "$1 $2")), 60, false]);
+      }
+    }
+    const ranked = [];
+    const named = countriesIn(lbl);
+    const foreign = named.size > 0 && homeCountries.size > 0 && ![...named].some((c) => homeCountries.has(c));
+    // "If other, please specify" / "If yes, ..." boxes are follow-ups to
+    // another answer, never a standing answer of their own.
+    if (!loose && isFollowUp(lbl || aria)) return ranked;
     for (const f of fields) {
       if (f.sensitive || !f.value) continue;
       if (booleanOnly && f.kind !== "boolean") continue;
+      // A yes/no answer goes into a free-text box only under a yes/no question.
+      if (!loose && !booleanOnly && f.kind === "boolean" && !isYesNoQuestion(lbl || aria)) continue;
+      if ((f.excludes || []).some((x) => hay.includes(normalize(x)))) continue;
+      if (f.countryScoped && foreign) continue;
       let s = 0;
       if (ac && acCount[ac] === 1 && (f.autocomplete || []).includes(ac)) s = 100;
-      for (const a of f.aliases || []) {
-        const na = normalize(a);
-        if (lbl && wordMatch(lbl, na)) s = Math.max(s, 85);
-        if (aria && wordMatch(aria, na)) s = Math.max(s, 75);
-        if ((name && wordMatch(name, na)) || (id && wordMatch(id, na))) s = Math.max(s, 60);
-        if (ph && wordMatch(ph, na)) s = Math.max(s, 40);
+      for (const al of f.aliases || []) {
+        const na = normalize(al);
+        for (const [text, tier, isLoose] of tiers) {
+          const fit = text ? aliasFit(text, na, isLoose) : 0;
+          if (fit) s = Math.max(s, tier + fit / 1000);
+        }
       }
-      if (s > 0 && (!best || s > best.score)) best = { field: f, score: s };
+      if (s >= ACCEPT) ranked.push({ field: f, score: s });
     }
-    return best;
+    // Stable sort: equal scores keep template order.
+    return ranked.sort((a, b) => b.score - a.score);
+  }
+
+  // Best single match (free-text controls).
+  function scoreField(el, labelText, opts) {
+    return scoreFieldAll(el, labelText, opts)[0] || null;
+  }
+
+  // Choice controls: the question can name two saved answers at once ("require
+  // the company to sponsor a visa" -> company, sponsorship). The first ranked
+  // answer that actually matches one of the offered options is the one meant.
+  function chooseFor(el, labelText, opts, labels) {
+    for (const m of scoreFieldAll(el, labelText, { ...opts, loose: true })) {
+      const pick = pickOption(m.field.value, labels);
+      if (pick && pick.score >= optionThreshold) return { match: m, pick };
+    }
+    return null;
   }
 
   // ---- scan + classify ----
-  const raw = deepQuery('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"], [role="radio"]');
+  const raw = deepQuery('input, textarea, select, [role="combobox"], [aria-haspopup="listbox"], [role="radio"], button[aria-pressed]');
   const seen = new Set();
   const texts = [];
   const selects = [];
@@ -317,6 +481,10 @@ export async function fillForms(profile, equiv, optionThreshold) {
   const anonContainers = new Map(); // container el -> stable index for unnamed radios
   let anonSeq = 0; // unnamed checkboxes: independent singletons
   const ariaRadioGroups = new Map(); // container el -> [role=radio] members (non-input widgets)
+  // aria-pressed toggle buttons sharing a parent (Ashby's Yes / No pair) are
+  // driven by the same driver; this records which attribute marks the choice.
+  const pressedGroups = new Set();
+  const checkedAttr = (els) => (pressedGroups.has(els) ? "aria-pressed" : "aria-checked");
 
   function isCombobox(el) {
     if (el.tagName === "SELECT") return false;
@@ -363,6 +531,23 @@ export async function fillForms(profile, equiv, optionThreshold) {
         } else {
           key = "checkbox:#anon" + anonSeq++;
         }
+        // Checkbox sets whose boxes each carry their own name (Ashby names a
+        // box after its option) are still one question when a fieldset / ARIA
+        // group holds nothing but them.
+        {
+          const box = ty === "checkbox" ? el.closest('fieldset, [role="group"]') : null;
+          if (box) {
+            const inside = [...box.querySelectorAll('input[type="checkbox"]')];
+            // No two boxes in the set share a name -> names label options
+            // ("Other" may repeat across different sets on the page).
+            const names = inside.map((c) => c.getAttribute("name")).filter(Boolean);
+            const allSolo = new Set(names).size === names.length;
+            if (inside.length >= 2 && allSolo && !box.querySelector('input[type="radio"]')) {
+              if (!anonContainers.has(box)) anonContainers.set(box, anonContainers.size);
+              key = "checkbox:#set" + anonContainers.get(box);
+            }
+          }
+        }
         if (!byName.has(key)) byName.set(key, { type: ty, els: [] });
         byName.get(key).els.push(el);
       } else if (isCombobox(el)) {
@@ -374,6 +559,14 @@ export async function fillForms(profile, equiv, optionThreshold) {
       texts.push(el);
     } else if (isCombobox(el)) {
       combos.push(el);
+    } else if (tag === "button" && el.hasAttribute("aria-pressed") && el.getAttribute("role") !== "radio") {
+      const container = el.parentElement || el;
+      if (!ariaRadioGroups.has(container)) {
+        const members = [];
+        ariaRadioGroups.set(container, members);
+        pressedGroups.add(members);
+      }
+      ariaRadioGroups.get(container).push(el);
     } else if (el.getAttribute("role") === "radio") {
       // Custom single-choice widget (div/button role=radio) — grouped by its
       // radiogroup container, driven by the ARIA radio driver below.
@@ -425,7 +618,8 @@ export async function fillForms(profile, equiv, optionThreshold) {
     }
     for (const els of ariaRadioGroups.values()) {
       const dsc = desc(els[0], "radio", groupQuestionText(els));
-      dsc.prefilled = els.some((e) => e.getAttribute("aria-checked") === "true");
+      if (els.length < 2) continue;
+      dsc.prefilled = els.some((e) => e.getAttribute(checkedAttr(els)) === "true");
       descriptors.push(dsc);
     }
     return { descriptors, frame: location.href };
@@ -467,25 +661,15 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    const match = scoreField(el, questionTextFor(el));
-    if (!match || match.score < ACCEPT) {
-      skipped++;
-      continue;
-    }
     const opts = [...el.options];
-    let bestI = -1;
-    let bestS = 0;
-    opts.forEach((o, i) => {
-      const s = Math.max(scoreOption(match.field.value, o.textContent), scoreOption(match.field.value, o.value));
-      if (s > bestS) {
-        bestS = s;
-        bestI = i;
-      }
-    });
-    if (bestI < 0 || bestS < optionThreshold) {
+    const q = questionTextFor(el);
+    const chosen = chooseFor(el, q, {}, opts.map((o) => o.textContent)) || chooseFor(el, q, {}, opts.map((o) => o.value));
+    if (!chosen) {
       skipped++;
       continue;
     }
+    const match = chosen.match;
+    const bestI = chosen.pick.index;
     snap(el, { kind: "value", prev: el.value });
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
     setter.call(el, opts[bestI].value);
@@ -515,7 +699,13 @@ export async function fillForms(profile, equiv, optionThreshold) {
         : groupQuestionText(els);
       // Lone checkboxes may only be driven by boolean-kind fields (R3) — a fuzzy
       // match against a free-text field must never toggle a consent-style box.
-      const match = scoreField(els[0], question, { booleanOnly: lone });
+      let match = scoreField(els[0], question, { booleanOnly: lone, loose: true });
+      let radioPick = null;
+      if (type === "radio" && question.trim()) {
+        const chosen = chooseFor(els[0], question, {}, els.map((e) => labelTextFor(e) || e.value || ""));
+        match = chosen ? chosen.match : null;
+        radioPick = chosen ? chosen.pick : null;
+      }
       if (!match || match.score < ACCEPT || !question.trim()) {
         skipped++;
         continue;
@@ -528,12 +718,7 @@ export async function fillForms(profile, equiv, optionThreshold) {
         undoable: true,
       };
       if (type === "radio") {
-        const labels = els.map((e) => labelTextFor(e) || e.value || "");
-        const best = bestOption(match.field.value, labels);
-        if (!best || best.score < optionThreshold) {
-          skipped++;
-          continue;
-        }
+        const best = radioPick;
         els.forEach((e) => snap(e, { kind: "checked", prev: e.checked }));
         const target = els[best.index];
         if (!target.checked) target.click(); // click fires React-visible events
@@ -554,7 +739,14 @@ export async function fillForms(profile, equiv, optionThreshold) {
         filled.push(row);
       } else {
         const labels = els.map((e) => labelTextFor(e) || e.value || "");
-        const picked = matchGroupParts(match.field.value, labels);
+        let picked = new Set();
+        for (const m of scoreFieldAll(els[0], question, { loose: true })) {
+          picked = matchGroupParts(m.field.value, labels);
+          if (picked.size) {
+            Object.assign(row, { key: m.field.key, label: m.field.label, value: m.field.value, score: m.score });
+            break;
+          }
+        }
         if (!picked.size) {
           skipped++;
           continue;
@@ -677,7 +869,11 @@ export async function fillForms(profile, equiv, optionThreshold) {
     return host ? (host.textContent || "").trim() : "";
   }
 
-  async function fillCombobox(el, field) {
+  // `candidates`: ranked saved answers for this question; the first whose value
+  // matches a rendered option wins (search queries use the top one only).
+  // Resolves to the answer that was committed, or null.
+  async function fillCombobox(el, candidates) {
+    let field = candidates[0];
     const prevText = displayedText(el);
     const preexisting = new Set(visibleOptions());
     const typable = el.value !== undefined && !el.readOnly;
@@ -696,14 +892,39 @@ export async function fillForms(profile, equiv, optionThreshold) {
     if (!options.length) {
       if (queryTyped) clearTyped(el);
       closeWidget(el);
-      return false;
+      return null;
     }
-    const labels = options.map((o) => (o.textContent || "").trim());
-    const best = bestOption(field.value, labels);
+    let labels = options.map((o) => (o.textContent || "").trim());
+    let best = null;
+    for (const cand of candidates) {
+      best = pickOption(cand.value, labels);
+      if (best && best.score >= optionThreshold) {
+        field = cand;
+        break;
+      }
+    }
+    if ((!best || best.score < optionThreshold) && typable && !queryTyped) {
+      // A long list shows only its first page (Greenhouse's school picker):
+      // the right row exists but isn't rendered until the widget is searched.
+      // First the whole first segment; if the list spells it differently
+      // ("University of Texas - Austin"), once more with its key word alone.
+      for (const query of [queryTextFor(field.value), keywordFor(field.value)]) {
+        if (!query || query === queryTyped) continue;
+        if (queryTyped) clearTyped(el);
+        queryTyped = query;
+        await typeInto(el, query);
+        await wait(700); // search round-trip / client-side filter
+        const linked = linkedOptions(el);
+        options = linked.length ? linked : visibleOptions().filter((o) => !preexisting.has(o));
+        labels = options.map((o) => (o.textContent || "").trim());
+        best = pickOption(field.value, labels);
+        if (best && best.score >= optionThreshold) break;
+      }
+    }
     if (!best || best.score < optionThreshold) {
       if (queryTyped) clearTyped(el);
       closeWidget(el);
-      return false;
+      return null;
     }
     const target = options[best.index];
     fire(target, "pointerdown");
@@ -727,13 +948,13 @@ export async function fillForms(profile, equiv, optionThreshold) {
     if (!committed) {
       if (queryTyped) clearTyped(el);
       closeWidget(el);
-      return false;
+      return null;
     }
     // Snapshot only after a verified commit — a failed attempt must leave no
     // trace, or getFillState would report ran:true and the popup would suppress
     // auto-fill on a page where nothing was actually filled.
     snap(el, { kind: "combo", prevText });
-    return true;
+    return field;
   }
 
   const comboStart = Date.now();
@@ -750,8 +971,8 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    const match = scoreField(el, questionTextFor(el));
-    if (!match || match.score < ACCEPT) {
+    const ranked = scoreFieldAll(el, questionTextFor(el), { loose: true });
+    if (!ranked.length) {
       skipped++;
       continue;
     }
@@ -759,13 +980,14 @@ export async function fillForms(profile, equiv, optionThreshold) {
       skipped++;
       continue;
     }
-    let ok = false;
+    let done = null;
     try {
-      ok = await fillCombobox(el, match.field);
+      done = await fillCombobox(el, ranked.map((m) => m.field));
     } catch (e) {
-      ok = false;
+      done = null;
     }
-    if (ok) {
+    if (done) {
+      const match = ranked.find((m) => m.field === done);
       filled.push({
         key: match.field.key,
         label: match.field.label,
@@ -784,35 +1006,36 @@ export async function fillForms(profile, equiv, optionThreshold) {
   // Undo re-clicks the previously-checked member; a group with no prior
   // selection can't be reliably cleared, so its row is marked non-undoable.
   for (const els of ariaRadioGroups.values()) {
-    const anyChecked = els.some((e) => e.getAttribute("aria-checked") === "true");
+    if (els.length < 2) continue; // a lone toggle is not a choice group
+    const attr = checkedAttr(els);
+    const anyChecked = els.some((e) => e.getAttribute(attr) === "true");
     if (anyChecked && !profile.fillNonEmpty) {
       skipped++;
       continue;
     }
     const question = groupQuestionText(els);
-    const match = scoreField(els[0], question);
-    if (!match || match.score < ACCEPT || !question.trim()) {
+    const labels = els.map((e) => (pressedGroups.has(els) ? "" : labelTextFor(e)) || (e.textContent || "").trim());
+    const chosen = question.trim() ? chooseFor(els[0], question, {}, labels) : null;
+    if (!chosen) {
       skipped++;
       continue;
     }
-    const labels = els.map((e) => labelTextFor(e) || (e.textContent || "").trim());
-    const best = bestOption(match.field.value, labels);
-    if (!best || best.score < optionThreshold) {
-      skipped++;
-      continue;
-    }
+    const match = chosen.match;
+    const best = chosen.pick;
     const target = els[best.index];
-    const prev = els.find((e) => e.getAttribute("aria-checked") === "true") || null;
+    const prev = els.find((e) => e.getAttribute(attr) === "true") || null;
     fire(target, "pointerdown");
     fire(target, "mousedown");
     fire(target, "pointerup");
     fire(target, "mouseup");
     fire(target, "click");
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })
-    );
+    if (attr === "aria-checked") {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })
+      );
+    }
     await wait(80);
-    if (target.getAttribute("aria-checked") !== "true") {
+    if (target.getAttribute(attr) !== "true") {
       skipped++;
       continue;
     }
@@ -963,8 +1186,15 @@ export function restoreForms() {
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
+    // focusout so commit-on-blur forms (React 17+ onBlur) accept the restore
+    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   };
   const setNativeChecked = (el, checked) => {
+    if (el.checked === checked) return;
+    if (el.type === "checkbox") {
+      el.click(); // React-controlled boxes only follow real clicks
+      if (el.checked === checked) return;
+    }
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(el, checked);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));

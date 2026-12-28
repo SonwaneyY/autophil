@@ -5,3 +5,8 @@ node_modules/
 
 # Web Store build output
 dist/
+
+# Saved copies of third-party application pages (large, not ours to redistribute)
+tests/real-forms/archive/
+tests/real-forms/shots/
+tests/real-forms/results/

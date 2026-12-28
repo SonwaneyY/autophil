@@ -35,6 +35,9 @@ function addFieldRow(field) {
   node.querySelector(".f-sensitive").checked = !!field.sensitive;
   node.dataset.autocomplete = JSON.stringify(field.autocomplete || []);
   if (field.kind) node.dataset.kind = field.kind;
+  if (field.excludes) node.dataset.excludes = JSON.stringify(field.excludes);
+  if (field.countryScoped) node.dataset.countryScoped = "1";
+  if (field.kind === "boolean") node.querySelector(".f-value").placeholder = "Yes or No";
   node.querySelector(".remove").addEventListener("click", () => node.remove());
   fieldsEl.appendChild(node);
 }
@@ -54,6 +57,8 @@ function collectFields() {
       autocomplete: JSON.parse(node.dataset.autocomplete || "[]"),
     };
     if (node.dataset.kind) f.kind = node.dataset.kind;
+    if (node.dataset.excludes) f.excludes = JSON.parse(node.dataset.excludes);
+    if (node.dataset.countryScoped) f.countryScoped = true;
     return f;
   });
 }

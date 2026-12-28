@@ -41,9 +41,21 @@ export const EQUIVALENCES = {
   true: "yes",
   n: "no",
   false: "no",
+  // demographic option wording varies per ATS ("Man" vs "Male", "Latinx")
+  man: "male",
+  woman: "female",
+  latinx: "latino",
+  latina: "latino",
+  latine: "latino",
+  straight: "heterosexual",
 };
 
-const STOPWORDS = new Set(["of", "the", "and", "s"]);
+const STOPWORDS = new Set(["of", "the", "and", "or", "s"]);
+
+// Negation words (after normalize: "don't" -> "don t"). A saved answer and an
+// option that disagree on negation share most of their words while meaning
+// the opposite ("I am not a veteran" vs "I am a veteran").
+const NEGATIONS = new Set(["no", "not", "don", "doesn", "never", "none", "non"]);
 
 export const normalize = (s) =>
   (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -87,7 +99,13 @@ export function scoreOption(savedValue, optionLabel, equiv = EQUIVALENCES) {
   let overlap = 0;
   for (const t of a) if (b.has(t)) overlap++;
   if (!overlap) return 0;
-  return Math.round(100 * (0.6 * (overlap / a.size) + 0.4 * (overlap / b.size)));
+  let score = 100 * (0.6 * (overlap / a.size) + 0.4 * (overlap / b.size));
+  // A long yes/no answer against a bare "Yes"/"No" option: polarity decides.
+  const first = (set) => set.values().next().value;
+  if (b.size === 1 && (first(b) === "yes" || first(b) === "no") && first(a) === first(b)) score = 100;
+  const neg = (set) => [...set].some((t) => NEGATIONS.has(t));
+  if (neg(a) !== neg(b)) score *= 0.5;
+  return Math.round(score);
 }
 
 // First highest-scoring label (deterministic tie-break); null when nothing scores.
@@ -99,6 +117,61 @@ export function bestOption(savedValue, labels, equiv = EQUIVALENCES) {
   });
   return best;
 }
+
+// Option pick for a choice control: bestOption, except that a bare yes/no
+// answer facing several options of the same polarity ("Yes: SF only",
+// "Yes: NYC only") is ambiguous — null, the user decides.
+export function pickOption(savedValue, labels, equiv = EQUIVALENCES) {
+  const best = bestOption(savedValue, labels, equiv);
+  const v = canonicalTokens(savedValue, equiv);
+  const toks = (labels || []).map((l) => canonicalTokens(l, equiv));
+  if (best && v.length === 1 && (v[0] === "yes" || v[0] === "no")) {
+    const same = toks.filter((t) => t[0] === v[0]);
+    if (same.length > 1 && !same.some((t) => t.length === 1)) return null;
+  }
+  if (best && best.score >= THRESHOLD) return best;
+  // Polarity fallback: a negative answer ("No", "I am not a veteran") facing
+  // exactly one negative option ("No military service", "I have not been
+  // employed here") means that option. "Prefer not to say"-style rows are not
+  // answers and never count.
+  const isNeg = (t) => t.some((x) => NEGATIONS.has(x));
+  if (isNeg(v)) {
+    const DECLINE = /\b(wish|prefer|decline|choose|rather)\b/;
+    const negs = [];
+    (labels || []).forEach((l, i) => {
+      if (isNeg(toks[i]) && !DECLINE.test(normalize(l))) negs.push(i);
+    });
+    if (negs.length === 1) return { index: negs[0], score: 60 };
+  }
+  return best;
+}
+
+// ---- label -> saved-field matching (shared shape with fill.js scoreField) ----
+// Words that carry no meaning in a field label ("What is your ...").
+const FILLER = new Set(["a", "an", "the", "your", "my", "please", "enter", "of", "optional", "required", "is", "what", "s"]);
+export const contentTokenCount = (norm) => norm.split(" ").filter((t) => t && !FILLER.has(t)).length;
+
+// How well a normalized alias matches a normalized label: 0 = no match, else
+// the alias length (longer alias = more specific match, used as tie-break).
+// `loose` (choice controls — the option list gates the fill) accepts the alias
+// anywhere. Free-text controls need a tight label ("Current location") or a
+// multi-word alias — a lone word inside a long question ("... include their
+// name here") is not that field.
+export function aliasFit(label, alias, loose) {
+  if (!wordMatch(label, alias)) return 0;
+  if (loose) return alias.length;
+  const aliasWords = alias.split(" ").length;
+  return aliasWords >= 2 || contentTokenCount(label) <= aliasWords + 2 ? alias.length : 0;
+}
+
+// Yes/no answers may land in a free-text box only when the label is itself a
+// yes/no question ("Do you require sponsorship ...?").
+const YESNO_QUESTION = /^(do|does|did|are|is|am|will|would|have|has|can|could)\b/;
+export const isYesNoQuestion = (norm) => YESNO_QUESTION.test(norm);
+
+// "If other, please specify" / "If yes, ..." boxes are follow-ups to another
+// answer, never a standing answer of their own.
+export const isFollowUp = (norm) => /^if\b|\bif (different|other|yes|no|not|so)\b/.test(norm);
 
 // ---- fill-worthiness gate (KTD8) — popup-side scoring of scan descriptors ----
 // Mirrors the injected scoreField's weights so the gate predicts what the fill
@@ -120,15 +193,20 @@ export function scoreFieldDescriptor(desc, fields) {
   const acCount = {};
   fields.forEach((f) => (f.autocomplete || []).forEach((t) => (acCount[t] = (acCount[t] || 0) + 1)));
   const booleanOnly = desc.kind === "checkbox" && desc.lone;
+  const loose = desc.kind !== "text";
   const name = normalize(desc.name);
   const id = normalize(desc.id);
   const aria = normalize(desc.aria);
   const ph = normalize(desc.placeholder);
   const lbl = normalize(desc.label);
+  const hay = lbl + " " + aria + " " + name;
   let best = null;
+  if (!loose && isFollowUp(lbl || aria)) return null;
   for (const f of fields) {
     if (f.sensitive || !f.value) continue;
     if (booleanOnly && f.kind !== "boolean") continue;
+    if (!loose && f.kind === "boolean" && !isYesNoQuestion(lbl || aria)) continue;
+    if ((f.excludes || []).some((x) => hay.includes(normalize(x)))) continue;
     let s = 0;
     let via = "";
     if (desc.autocomplete && acCount[desc.autocomplete] === 1 && (f.autocomplete || []).includes(desc.autocomplete)) {
@@ -137,10 +215,20 @@ export function scoreFieldDescriptor(desc, fields) {
     }
     for (const a of f.aliases || []) {
       const na = normalize(a);
-      if (lbl && wordMatch(lbl, na) && s < 85) { s = 85; via = lbl; }
-      if (aria && wordMatch(aria, na) && s < 75) { s = 75; via = aria; }
-      if (((name && wordMatch(name, na)) || (id && wordMatch(id, na))) && s < 60) { s = 60; via = name || id; }
-      if (ph && wordMatch(ph, na) && s < 40) { s = 40; via = ph; }
+      const tiers = [
+        [lbl, 85, loose],
+        [aria, 75, loose],
+        [name, 60, false],
+        [id, 60, false],
+        [ph, 40, false],
+      ];
+      for (const [text, tier, isLoose] of tiers) {
+        const fit = text ? aliasFit(text, na, isLoose) : 0;
+        if (fit && tier + fit / 1000 > s) {
+          s = tier + fit / 1000;
+          via = text;
+        }
+      }
     }
     if (s > 0 && (!best || s > best.score)) best = { field: f, score: s, via };
   }
@@ -157,6 +245,13 @@ const GENERIC_LABELS = new Set(["name", "search", "q", "your name"]);
 export function evaluateGate(descriptors, fields, opts = {}) {
   const accept = opts.accept ?? FIELD_ACCEPT;
   const fillNonEmpty = !!opts.fillNonEmpty;
+  // Same derivation the fill pass makes: first + last stand in for an empty
+  // full name — without it a "Name + Email" form never passes the gate.
+  fields = fields.map((f) => ({ ...f }));
+  const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
+  if (byKey.fullName && !byKey.fullName.value && byKey.firstName?.value && byKey.lastName?.value) {
+    byKey.fullName.value = (byKey.firstName.value + " " + byKey.lastName.value).trim();
+  }
   let acceptedCount = 0;
   let nonGeneric = 0;
   let prefilledMatches = 0; // matchable fields skipped only because already filled
